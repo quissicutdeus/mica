@@ -27,12 +27,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
    * the highlight honest no matter what else is stacked underneath it.
    */
   let armed = $derived.by(() => {
+    // Read the pointer before any early return. `getBoundingClientRect()` is not reactive,
+    // so if the first evaluation exits early (no element yet, or a 0-wide rect) without
+    // touching `x`/`y`, the derived never subscribes to the pointer and no move re-runs it.
+    const { x, y } = drag;
     if (!shown || !element) return false;
     const rect = element.getBoundingClientRect();
     if (rect.width === 0) return false;
-    return (
-      drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom
-    );
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   });
 </script>
 

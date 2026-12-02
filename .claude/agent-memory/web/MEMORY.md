@@ -55,3 +55,4 @@ why.
 - [A document count includes the harness](document-count-includes-the-harness.md)
 - [An uncaught error keeps a removed frame alive](uncaught-error-pins-the-frame.md)
 - [A test click reaches a disabled button](jsdom-click-reaches-disabled-button.md)
+- [A `$derived` must read its deps before an early return](derived-must-read-deps-before-early-return.md)
