@@ -199,9 +199,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       : 'text-on-surface hover:bg-surface-container-high active:bg-surface-container-high-pressed'}"
   >
     <span class="font-medium">{paneTitle(which)}</span>
-    <span class="text-body-small {selected ? '' : 'text-on-surface-variant'}"
-      >{$t(subtitleKey)}</span
-    >
+    <span class="text-body-small {selected ? '' : 'text-on-surface-variant'}">
+      {$t(subtitleKey)}
+    </span>
   </button>
 {/snippet}
 

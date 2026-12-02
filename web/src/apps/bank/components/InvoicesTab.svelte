@@ -116,11 +116,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             class="flex-1"
             variant="secondary"
             disabled={$busy}
-            onclick={() => settle('decline', invoice)}>{$t('bank.decline')}</Button
+            onclick={() => settle('decline', invoice)}
           >
-          <Button class="flex-1" disabled={$busy} onclick={() => settle('pay', invoice)}
-            >{$t('bank.pay')}</Button
-          >
+            {$t('bank.decline')}
+          </Button>
+          <Button class="flex-1" disabled={$busy} onclick={() => settle('pay', invoice)}>
+            {$t('bank.pay')}
+          </Button>
         </div>
       </div>
     {:else}

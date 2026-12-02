@@ -65,9 +65,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </button>
       <div class="flex items-center justify-between p-4">
         <span class="text-on-surface font-medium">{$t('settings.about.firstBoot')}</span>
-        <span class="text-on-surface text-body-small font-mono"
-          >{formatDate(getFirstBootTime())}</span
-        >
+        <span class="text-on-surface text-body-small font-mono">
+          {formatDate(getFirstBootTime())}
+        </span>
       </div>
       <div class="flex items-center justify-between p-4">
         <span class="text-on-surface font-medium">{$t('settings.about.software')}</span>

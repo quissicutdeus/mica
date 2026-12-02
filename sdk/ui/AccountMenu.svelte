@@ -116,12 +116,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           showSilhouette={false}
         />
         <span class="min-w-0 flex-1">
-          <span class="text-body-small block truncate"
-            >{account.display_name || account.handle}</span
-          >
-          <span class="text-on-surface-variant text-label-small block truncate"
-            >@{account.handle}</span
-          >
+          <span class="text-body-small block truncate">
+            {account.display_name || account.handle}
+          </span>
+          <span class="text-on-surface-variant text-label-small block truncate">
+            @{account.handle}
+          </span>
         </span>
         {#if active}
           <CheckIcon class="text-primary size-icon-sm shrink-0" />

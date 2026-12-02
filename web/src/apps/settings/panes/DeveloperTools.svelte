@@ -228,9 +228,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="border-outline-variant flex flex-col gap-2 border-t pt-3">
       <div class="text-on-surface flex items-center justify-between">
         <span class="font-semibold">{$t('settings.devtools.signalStrength')}</span>
-        <span class="font-mono text-emerald-400"
-          >{$t('settings.devtools.signalBars', { count: $signalLevel })}</span
-        >
+        <span class="font-mono text-emerald-400">
+          {$t('settings.devtools.signalBars', { count: $signalLevel })}
+        </span>
       </div>
       <div class="grid grid-cols-5 gap-1.5">
         {#each [0, 1, 2, 3, 4] as level (level)}

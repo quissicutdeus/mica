@@ -68,9 +68,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   <div class="flex w-full gap-2">
     {#if oncancel}
-      <Button variant="secondary" class="flex-1" disabled={busy} onclick={oncancel}
-        >{$t('ui.cancel')}</Button
-      >
+      <Button variant="secondary" class="flex-1" disabled={busy} onclick={oncancel}>
+        {$t('ui.cancel')}
+      </Button>
     {/if}
     <Button disabled={!valid || busy} class="flex-1" onclick={() => onclaim(handle)}>
       {busy ? '…' : $t('ui.claim')}

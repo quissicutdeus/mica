@@ -94,8 +94,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       {/if}
       <span
         class="text-title-medium min-w-0 {size === '2x2' ? 'line-clamp-2' : 'truncate'}"
-        data-testid="widget-music-title">{title}</span
+        data-testid="widget-music-title"
       >
+        {title}
+      </span>
     </button>
     <div class="flex shrink-0 items-center gap-2">
       <button

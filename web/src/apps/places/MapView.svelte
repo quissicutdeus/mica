@@ -205,8 +205,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 fill="currentColor"
                 stroke="white"
                 stroke-width="3"
-                paint-order="stroke">{pin.label}</text
+                paint-order="stroke"
               >
+                {pin.label}
+              </text>
             {/if}
           </g>
         {/each}
@@ -222,14 +224,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         type="button"
         class="bg-surface-container text-on-surface rounded-full p-2 font-bold"
         onclick={() => zoomBy(1.5)}
-        aria-label={$t('places.zoomIn')}>+</button
+        aria-label={$t('places.zoomIn')}
       >
+        +
+      </button>
       <button
         type="button"
         class="bg-surface-container text-on-surface rounded-full p-2 font-bold"
         onclick={() => zoomBy(1 / 1.5)}
-        aria-label={$t('places.zoomOut')}>−</button
+        aria-label={$t('places.zoomOut')}
       >
+        −
+      </button>
       <button
         type="button"
         class="bg-surface-container text-primary rounded-full p-2"

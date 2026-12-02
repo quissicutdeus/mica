@@ -57,13 +57,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 >
   {#if size === '2x2'}
     <span class="text-4xl font-light" data-testid="widget-clock-time">{clockText}</span>
-    <span class="text-title-medium text-on-surface-variant mt-1" data-testid="widget-clock-date"
-      >{dateText}</span
-    >
+    <span class="text-title-medium text-on-surface-variant mt-1" data-testid="widget-clock-date">
+      {dateText}
+    </span>
   {:else}
     <span class="text-3xl font-light" data-testid="widget-clock-time">{clockText}</span>
-    <span class="text-body-small text-on-surface-variant" data-testid="widget-clock-date"
-      >{shortDate}</span
-    >
+    <span class="text-body-small text-on-surface-variant" data-testid="widget-clock-date">
+      {shortDate}
+    </span>
   {/if}
 </div>

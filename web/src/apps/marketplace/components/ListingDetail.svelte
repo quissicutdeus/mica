@@ -56,9 +56,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="mt-2 flex items-center gap-2">
       {#if listing.contactPhone}
         <Button onclick={() => startCall(listing!.contactPhone!)}>{$t('marketplace.call')}</Button>
-        <Button variant="secondary" onclick={() => startText(listing!.contactPhone!)}
-          >{$t('marketplace.text')}</Button
-        >
+        <Button variant="secondary" onclick={() => startText(listing!.contactPhone!)}>
+          {$t('marketplace.text')}
+        </Button>
       {/if}
       {#if !listing.isOwn}
         <ReportButton subject="listing" size="header" onclick={() => (reporting = true)} />

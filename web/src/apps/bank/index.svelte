@@ -125,9 +125,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <!-- Card -->
       <CreditCard balance={$bankBalance} />
 
-      <Button class="mb-6 w-full" onclick={() => (showSendMoney = true)}
-        >{$t('bank.sendMoney')}</Button
-      >
+      <Button class="mb-6 w-full" onclick={() => (showSendMoney = true)}>
+        {$t('bank.sendMoney')}
+      </Button>
 
       <!-- Transactions -->
       <h2 class="mb-4 text-lg font-semibold">{$t('bank.recentTransactions')}</h2>

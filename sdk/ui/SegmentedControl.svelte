@@ -65,9 +65,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     >
       {opt.label}
       {#if opt.badge}
-        <span class="bg-error text-on-error text-label-small ml-1 rounded-full px-1.5"
-          >{opt.badge}</span
-        >
+        <span class="bg-error text-on-error text-label-small ml-1 rounded-full px-1.5">
+          {opt.badge}
+        </span>
       {/if}
     </button>
   {/each}

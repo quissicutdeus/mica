@@ -56,8 +56,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               <span class="text-on-surface text-body-medium truncate">{app.name}</span>
               <span
                 class="bg-surface-container-high text-on-surface text-label-small shrink-0 rounded-chip px-1.5 py-0.5 font-mono"
-                >v{app.version || '1.0'}</span
               >
+                v{app.version || '1.0'}
+              </span>
             </div>
             <p class="text-on-surface-variant text-body-small line-clamp-1">
               {app.description}

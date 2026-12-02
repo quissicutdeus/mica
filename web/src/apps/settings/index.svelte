@@ -230,9 +230,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.network.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.network.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.network.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -243,9 +243,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.notifications.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.notifications.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.notifications.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -256,9 +256,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.apps.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.apps.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.apps.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -269,9 +269,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.display.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.display.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.display.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -282,9 +282,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.sound.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.sound.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.sound.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -295,9 +295,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.language.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.language.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.language.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -308,9 +308,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.lockscreen.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.lockscreen.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.lockscreen.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -321,9 +321,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.shortcuts.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.shortcuts.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.shortcuts.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -334,9 +334,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <div class="flex flex-col">
             <span class="text-on-surface font-medium">{$t('settings.about.title')}</span>
-            <span class="text-on-surface-variant text-body-small"
-              >{$t('settings.about.subtitle')}</span
-            >
+            <span class="text-on-surface-variant text-body-small">
+              {$t('settings.about.subtitle')}
+            </span>
           </div>
           <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
         </button>
@@ -348,9 +348,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           >
             <div class="flex flex-col">
               <span class="text-on-surface font-medium">{$t('settings.devtools.title')}</span>
-              <span class="text-on-surface-variant text-body-small"
-                >{$t('settings.devtools.subtitle')}</span
-              >
+              <span class="text-on-surface-variant text-body-small">
+                {$t('settings.devtools.subtitle')}
+              </span>
             </div>
             <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
           </button>

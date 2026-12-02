@@ -368,13 +368,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <button
         type="button"
         class="bg-surface-container-high text-on-surface text-label-large cursor-pointer rounded-box px-4 py-2"
-        onclick={() => (addSheetOpen = true)}>{$t('shell.addWidget')}</button
+        onclick={() => (addSheetOpen = true)}
       >
+        {$t('shell.addWidget')}
+      </button>
       <button
         type="button"
         class="bg-primary text-on-primary text-label-large cursor-pointer rounded-box px-4 py-2"
-        onclick={leaveEditMode}>{$t('shell.editDone')}</button
+        onclick={leaveEditMode}
       >
+        {$t('shell.editDone')}
+      </button>
     </div>
   {/if}
   <div
@@ -507,9 +511,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 {/each}
               </div>
             </button>
-            <span class="text-on-surface text-body-small max-w-[72px] truncate px-1"
-              >{folder.name}</span
-            >
+            <span class="text-on-surface text-body-small max-w-[72px] truncate px-1">
+              {folder.name}
+            </span>
           </div>
         {/if}
       </div>
@@ -543,8 +547,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 type="button"
                 aria-label="{widget.label}, {sizeLabel(size)}"
                 class="bg-surface-container-high text-on-surface text-label-large cursor-pointer rounded-box px-3 py-1.5"
-                onclick={() => addWidget(widget.widgetId, size)}>{sizeLabel(size)}</button
+                onclick={() => addWidget(widget.widgetId, size)}
               >
+                {sizeLabel(size)}
+              </button>
             {/each}
           </div>
         </div>
@@ -554,8 +560,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <button
         type="button"
         class="text-on-surface text-label-large cursor-pointer py-2"
-        onclick={() => (addSheetOpen = false)}>{$t('shell.editDone')}</button
+        onclick={() => (addSheetOpen = false)}
       >
+        {$t('shell.editDone')}
+      </button>
     </div>
   </div>
 {/if}

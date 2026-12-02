@@ -229,15 +229,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <p class="text-body-small text-error">{error}</p>
       {/if}
       <div class="flex gap-2">
-        <Button onclick={() => take(playSource)} disabled={!link.trim()} class="flex-1"
-          >{$t('music.play')}</Button
-        >
+        <Button onclick={() => take(playSource)} disabled={!link.trim()} class="flex-1">
+          {$t('music.play')}
+        </Button>
         <Button
           onclick={() => take(enqueue)}
           disabled={!link.trim()}
           variant="secondary"
-          class="flex-1">{$t('music.queue')}</Button
+          class="flex-1"
         >
+          {$t('music.queue')}
+        </Button>
       </div>
     </div>
 
@@ -252,14 +254,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </div>
 
       <div class="mt-3 flex items-center justify-between px-4">
-        <span class="text-label-small text-on-surface-variant"
-          >{$t('music.queueCount', { count: $musicQueue.length })}</span
-        >
+        <span class="text-label-small text-on-surface-variant">
+          {$t('music.queueCount', { count: $musicQueue.length })}
+        </span>
         <button
           onclick={clearQueue}
           class="text-label-small text-on-surface-variant rounded-box p-1"
-          >{$t('music.clear')}</button
         >
+          {$t('music.clear')}
+        </button>
       </div>
 
       <!-- The list is the one box that gives: everything above and below it is fixed
@@ -288,22 +291,22 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 <span class="bg-surface-container-high h-10 w-16 shrink-0 rounded-box"></span>
               {/if}
               <span class="min-w-0 flex-1">
-                <span class="text-body-medium text-on-surface block truncate"
-                  >{rowTitle(entry)}</span
-                >
+                <span class="text-body-medium text-on-surface block truncate">
+                  {rowTitle(entry)}
+                </span>
                 {#if entry.error}
-                  <span class="text-label-small text-error block truncate"
-                    >{describeMusicError(entry.error.reason, $t)}</span
-                  >
+                  <span class="text-label-small text-error block truncate">
+                    {describeMusicError(entry.error.reason, $t)}
+                  </span>
                   {#if hiddenId(entry)}
-                    <span class="text-label-small text-on-surface-variant block truncate font-mono"
-                      >{hiddenId(entry)}</span
-                    >
+                    <span class="text-label-small text-on-surface-variant block truncate font-mono">
+                      {hiddenId(entry)}
+                    </span>
                   {/if}
                 {:else if rowSub(entry)}
-                  <span class="text-label-small text-on-surface-variant block truncate"
-                    >{rowSub(entry)}</span
-                  >
+                  <span class="text-label-small text-on-surface-variant block truncate">
+                    {rowSub(entry)}
+                  </span>
                 {/if}
               </span>
             </button>
@@ -378,8 +381,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                   <span
                     class="text-label-small block truncate {isMuted(person)
                       ? 'text-on-surface-variant'
-                      : 'text-primary'}">{nearbyStatus(person)}</span
+                      : 'text-primary'}"
                   >
+                    {nearbyStatus(person)}
+                  </span>
                 </span>
               </div>
               <!-- Disabled under the global mute rather than hidden: the row is already

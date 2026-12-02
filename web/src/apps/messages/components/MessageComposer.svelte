@@ -168,9 +168,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               size="w-3.5 h-3.5"
               textClass="text-label-small"
             />
-            <span class="text-label-small truncate"
-              >{$t('messages.replyingTo', { name: replySender.name })}</span
-            >
+            <span class="text-label-small truncate">
+              {$t('messages.replyingTo', { name: replySender.name })}
+            </span>
           </div>
           <p class="text-on-surface-variant text-label-small mt-0.5 truncate">
             {replyingTo.message ||

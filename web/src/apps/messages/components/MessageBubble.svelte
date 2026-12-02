@@ -268,9 +268,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               <span class="block h-24 w-full">
                 <MediaThumb item={media} fit="contain" />
               </span>
-              <span class="text-primary text-body-small px-2 py-1.5"
-                >{$t('messages.addWaypoint')}</span
-              >
+              <span class="text-primary text-body-small px-2 py-1.5">
+                {$t('messages.addWaypoint')}
+              </span>
             </button>
           {/each}
         </div>
@@ -366,9 +366,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
          `updated_at > created_at`, so it survives a reload rather than living only in the
          sender's session. -->
     {#if msg.edited}
-      <span class="text-on-surface-variant text-label-small italic"
-        >{$t('messages.editedLabel')}</span
-      >
+      <span class="text-on-surface-variant text-label-small italic">
+        {$t('messages.editedLabel')}
+      </span>
     {/if}
     {#if msg.sender === 'me' && currentConv}
       {#if isLastReadMyMessage}

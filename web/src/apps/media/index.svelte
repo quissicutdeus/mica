@@ -345,9 +345,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             class="border-outline-variant bg-surface-container shadow-elevation-5 pointer-events-auto flex items-center justify-between rounded-box border p-4 backdrop-blur-md"
             transition:fade
           >
-            <span class="text-on-surface font-medium"
-              >{$t('media.selectedCount', { count: selectedIds.size })}</span
-            >
+            <span class="text-on-surface font-medium">
+              {$t('media.selectedCount', { count: selectedIds.size })}
+            </span>
             <div class="flex gap-4">
               <button
                 class="text-primary hover:text-primary"

@@ -155,9 +155,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               {$t('mail.noReply')}
             </p>
           </div>
-          <span class="text-on-surface-variant text-body-small"
-            >{formatRelativeTime(selectedMail.created_at, $t)}</span
-          >
+          <span class="text-on-surface-variant text-body-small">
+            {formatRelativeTime(selectedMail.created_at, $t)}
+          </span>
         </div>
         <h3 class="text-md text-primary mt-2 font-semibold">{selectedMail.subject}</h3>
       </div>

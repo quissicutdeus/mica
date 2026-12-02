@@ -199,9 +199,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <span>{$t('contacts.favorite')}</span>
         </label>
         <div class="flex flex-col gap-1.5" role="group" aria-label={$t('contacts.ringtone')}>
-          <span class="text-on-surface-variant text-body-small tracking-wider uppercase"
-            >{$t('contacts.ringtone')}</span
-          >
+          <span class="text-on-surface-variant text-body-small tracking-wider uppercase">
+            {$t('contacts.ringtone')}
+          </span>
           {#each [{ id: null, label: $t('contacts.ringtoneDefault') }, ...$ringtoneChoices] as choice (choice.id ?? 'default')}
             <button
               type="button"
@@ -227,9 +227,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </div>
     {:else}
       <div class="flex flex-col">
-        <span class="text-on-surface-variant text-body-small tracking-wider uppercase"
-          >{$t('contacts.phone')}</span
-        >
+        <span class="text-on-surface-variant text-body-small tracking-wider uppercase">
+          {$t('contacts.phone')}
+        </span>
         <span class="text-lg">{contact.phone}</span>
       </div>
     {/if}

@@ -55,8 +55,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <span
       class={size === '2x2' ? 'text-3xl font-light' : 'text-title-large'}
       class:text-error={low}
-      data-testid="widget-status-battery">{$displayCharge}%</span
+      data-testid="widget-status-battery"
     >
+      {$displayCharge}%
+    </span>
   </div>
   <div class="flex items-center gap-3" role="img" aria-label={signalLabel}>
     {#if $airplaneModeEnabled}
@@ -65,9 +67,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <SignalIcon class="size-icon-lg shrink-0" level={$clampedSignalLevel} />
     {/if}
     {#if size === '2x2'}
-      <span class="text-body-large text-on-surface-variant" data-testid="widget-status-signal"
-        >{signalLabel}</span
-      >
+      <span class="text-body-large text-on-surface-variant" data-testid="widget-status-signal">
+        {signalLabel}
+      </span>
     {/if}
   </div>
 </div>

@@ -113,27 +113,27 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="text-on-surface text-body-medium mb-3 font-medium">{name}</div>
     <div class="space-y-3 pl-2">
       <div class="flex items-center justify-between">
-        <span class="text-on-surface-variant text-body-small"
-          >{$t('settings.notifications.banners')}</span
-        >
+        <span class="text-on-surface-variant text-body-small">
+          {$t('settings.notifications.banners')}
+        </span>
         <ToggleSwitch
           checked={policy.banner}
           onchange={(val: boolean) => setAppNotificationPolicy(id, { banner: val })}
         />
       </div>
       <div class="flex items-center justify-between">
-        <span class="text-on-surface-variant text-body-small"
-          >{$t('settings.notifications.sound')}</span
-        >
+        <span class="text-on-surface-variant text-body-small">
+          {$t('settings.notifications.sound')}
+        </span>
         <ToggleSwitch
           checked={policy.sound}
           onchange={(val: boolean) => setAppNotificationPolicy(id, { sound: val })}
         />
       </div>
       <div class="flex items-center justify-between">
-        <span class="text-on-surface-variant text-body-small"
-          >{$t('settings.notifications.badge')}</span
-        >
+        <span class="text-on-surface-variant text-body-small">
+          {$t('settings.notifications.badge')}
+        </span>
         <ToggleSwitch
           checked={policy.badge}
           onchange={(val: boolean) => setAppNotificationPolicy(id, { badge: val })}
@@ -151,9 +151,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="flex items-center justify-between p-4">
       <div class="flex flex-col pr-4">
         <span class="text-on-surface font-medium">{$t('settings.notifications.dnd')}</span>
-        <span class="text-on-surface-variant text-body-small"
-          >{$t('settings.notifications.dndDescription')}</span
-        >
+        <span class="text-on-surface-variant text-body-small">
+          {$t('settings.notifications.dndDescription')}
+        </span>
       </div>
       <ToggleSwitch checked={$dndEnabled} onchange={(val: boolean) => setDndEnabled(val)} />
     </div>
@@ -164,9 +164,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <div class="flex items-center justify-between p-4">
         <div class="flex flex-col pr-4">
           <span class="text-on-surface font-medium">{$t('settings.notifications.showBanner')}</span>
-          <span class="text-on-surface-variant text-body-small"
-            >{$t('settings.notifications.showBannerDescription')}</span
-          >
+          <span class="text-on-surface-variant text-body-small">
+            {$t('settings.notifications.showBannerDescription')}
+          </span>
         </div>
         <ToggleSwitch checked={$toastsEnabled} onchange={(val: boolean) => setToastsEnabled(val)} />
       </div>
@@ -174,9 +174,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <div class="flex items-center justify-between p-4">
         <div class="flex flex-col pr-4">
           <span class="text-on-surface font-medium">{$t('settings.notifications.sounds')}</span>
-          <span class="text-on-surface-variant text-body-small"
-            >{$t('settings.notifications.soundsDescription')}</span
-          >
+          <span class="text-on-surface-variant text-body-small">
+            {$t('settings.notifications.soundsDescription')}
+          </span>
         </div>
         <ToggleSwitch
           checked={$notificationSoundEnabled}
@@ -190,9 +190,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="flex items-center justify-between p-4">
       <div class="flex flex-col pr-4">
         <span class="text-on-surface font-medium">{$t('settings.notifications.iconBadges')}</span>
-        <span class="text-on-surface-variant text-body-small"
-          >{$t('settings.notifications.iconBadgesDescription')}</span
-        >
+        <span class="text-on-surface-variant text-body-small">
+          {$t('settings.notifications.iconBadgesDescription')}
+        </span>
       </div>
       <ToggleSwitch checked={$badgesEnabled} onchange={(val: boolean) => setBadgesEnabled(val)} />
     </div>

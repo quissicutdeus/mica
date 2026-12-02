@@ -187,32 +187,32 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </h3>
     <div class="text-body-small grid grid-cols-2 gap-2">
       <div class="border-outline-variant bg-surface-container rounded-box border p-3">
-        <span class="text-on-surface-variant text-label-small block uppercase"
-          >{$t('store.type')}</span
-        >
-        <span class="text-on-surface font-semibold"
-          >{system ? $t('store.typeSystem') : $t('store.typeAddon')}</span
-        >
+        <span class="text-on-surface-variant text-label-small block uppercase">
+          {$t('store.type')}
+        </span>
+        <span class="text-on-surface font-semibold">
+          {system ? $t('store.typeSystem') : $t('store.typeAddon')}
+        </span>
       </div>
       <div class="border-outline-variant bg-surface-container rounded-box border p-3">
-        <span class="text-on-surface-variant text-label-small block uppercase"
-          >{$t('store.storageFootprint')}</span
-        >
+        <span class="text-on-surface-variant text-label-small block uppercase">
+          {$t('store.storageFootprint')}
+        </span>
         <span class="text-on-surface font-semibold">{getAppStorageSize(app)}</span>
       </div>
       {#if app.installedAt}
         <div class="border-outline-variant bg-surface-container rounded-box border p-3">
-          <span class="text-on-surface-variant text-label-small block uppercase"
-            >{$t('store.installedDate')}</span
-          >
+          <span class="text-on-surface-variant text-label-small block uppercase">
+            {$t('store.installedDate')}
+          </span>
           <span class="text-on-surface font-semibold">{formatDate(app.installedAt)}</span>
         </div>
       {/if}
       {#if app.updatedAt}
         <div class="border-outline-variant bg-surface-container rounded-box border p-3">
-          <span class="text-on-surface-variant text-label-small block uppercase"
-            >{$t('store.lastUpdated')}</span
-          >
+          <span class="text-on-surface-variant text-label-small block uppercase">
+            {$t('store.lastUpdated')}
+          </span>
           <span class="text-on-surface font-semibold">{formatDate(app.updatedAt)}</span>
         </div>
       {/if}

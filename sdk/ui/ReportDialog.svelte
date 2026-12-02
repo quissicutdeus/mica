@@ -152,9 +152,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     ></textarea>
 
     <div class="flex gap-3">
-      <Button class="flex-1" variant="secondary" onclick={onclose} disabled={sending}
-        >{$t('ui.cancel')}</Button
-      >
+      <Button class="flex-1" variant="secondary" onclick={onclose} disabled={sending}>
+        {$t('ui.cancel')}
+      </Button>
       <Button class="flex-1" variant="danger" onclick={submit} disabled={sending}>
         {sending ? $t('ui.reportSending') : $t('ui.report')}
       </Button>

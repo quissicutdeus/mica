@@ -37,9 +37,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </div>
     </div>
     <div class="flex flex-col items-center gap-1.5 text-center">
-      <span class="text-body-small tracking-wider text-red-400 uppercase"
-        >{$t('shell.batteryLow')}</span
-      >
+      <span class="text-body-small tracking-wider text-red-400 uppercase">
+        {$t('shell.batteryLow')}
+      </span>
       <span class="text-[11px] font-light text-gray-400">{$t('shell.connectBatteryBank')}</span>
     </div>
   </div>

@@ -110,8 +110,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <span
             class="text-label-small {$muteAllNearby
               ? 'text-on-surface-variant'
-              : 'text-primary'} block tracking-wider uppercase">{$t('shell.nearbyMusic')}</span
+              : 'text-primary'} block tracking-wider uppercase"
           >
+            {$t('shell.nearbyMusic')}
+          </span>
           <span class="text-body-small text-on-surface block truncate">{detail}</span>
         </span>
       </button>

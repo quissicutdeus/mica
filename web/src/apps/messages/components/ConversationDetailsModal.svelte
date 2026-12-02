@@ -114,9 +114,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <!-- Group Rename & Participants Section -->
     {#if currentConv.is_group}
       <div class="border-outline-variant bg-surface space-y-2 rounded-box border p-3">
-        <label for="group-name-input" class="text-on-surface text-body-small"
-          >{$t('messages.groupName')}</label
-        >
+        <label for="group-name-input" class="text-on-surface text-body-small">
+          {$t('messages.groupName')}
+        </label>
         <div class="flex gap-2">
           <input
             id="group-name-input"
@@ -126,9 +126,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             class="border-outline-variant bg-surface-container text-on-surface focus:border-focus-ring text-body-small flex-1 rounded-box border px-3 py-1.5 focus:outline-none"
             placeholder={$t('messages.enterGroupName')}
           />
-          <Button class="text-body-small shrink-0 px-3 py-1.5" onclick={handleSaveGroupName}
-            >{$t('messages.save')}</Button
-          >
+          <Button class="text-body-small shrink-0 px-3 py-1.5" onclick={handleSaveGroupName}>
+            {$t('messages.save')}
+          </Button>
         </div>
       </div>
 

@@ -53,9 +53,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <!-- Installed Apps Filter & Sort Bar -->
 <div class="space-y-2">
-  <span class="text-on-surface-variant text-body-small block tracking-wider uppercase"
-    >{$t('store.applications')}</span
-  >
+  <span class="text-on-surface-variant text-body-small block tracking-wider uppercase">
+    {$t('store.applications')}
+  </span>
   <!-- The SDK's toggle row rather than three hand-rolled chips, which had no `type="button"`
        and so were each a submit inside any form (MICA-418). -->
   <SegmentedControl
@@ -108,9 +108,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <span>{getAppStorageSize(app)}</span>
             {#if app.installedAt}
               <span>•</span>
-              <span title={formatDate(app.installedAt)}
-                >{formatRelativeTime(app.installedAt, $t)}</span
-              >
+              <span title={formatDate(app.installedAt)}>
+                {formatRelativeTime(app.installedAt, $t)}
+              </span>
             {/if}
           </div>
           <!--

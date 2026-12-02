@@ -159,9 +159,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     {/if}
 
     <div class="mt-4 flex gap-3">
-      <Button class="flex-1" variant="secondary" onclick={onclose} disabled={busy}
-        >{$t('bank.cancel')}</Button
-      >
+      <Button class="flex-1" variant="secondary" onclick={onclose} disabled={busy}>
+        {$t('bank.cancel')}
+      </Button>
       <Button class="flex-1" onclick={submit} disabled={!canSend}>
         {busy ? $t('bank.sending') : $t('bank.send')}
       </Button>

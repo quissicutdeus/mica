@@ -144,13 +144,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <button
         class="{style.toolbarButton} font-bold"
         onclick={() => insertMarkdown('**', '**', 'bold')}
-        title={$t('notes.bold')}>B</button
+        title={$t('notes.bold')}
       >
+        B
+      </button>
       <button
         class="{style.toolbarButton} font-serif italic"
         onclick={() => insertMarkdown('*', '*', 'italic')}
-        title={$t('notes.italic')}>I</button
+        title={$t('notes.italic')}
       >
+        I
+      </button>
       <button
         class={style.toolbarButton}
         onclick={() => insertMarkdown('- ', '', 'item')}
@@ -169,8 +173,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <button
           class="{style.toolbarButton} font-bold"
           onclick={() => (showHeadingDropdown = !showHeadingDropdown)}
-          title={$t('notes.insertHeading')}>H</button
+          title={$t('notes.insertHeading')}
         >
+          H
+        </button>
         {#if showHeadingDropdown}
           <div
             class="border-outline-variant bg-surface-container shadow-elevation-4 absolute right-0 bottom-full mb-2 flex min-w-[3rem] flex-col overflow-hidden rounded-box border"

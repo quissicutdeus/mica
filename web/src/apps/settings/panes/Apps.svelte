@@ -64,9 +64,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <AppIconTile name={app.name} icon={app.icon} color={flattenTile(app.tile)} size="sm" />
             <div class="min-w-0 flex-1">
               <span class="text-on-surface block truncate font-medium">{app.name}</span>
-              <span class="text-on-surface-variant text-body-small block truncate"
-                >{sizeOf(app)}</span
-              >
+              <span class="text-on-surface-variant text-body-small block truncate">
+                {sizeOf(app)}
+              </span>
             </div>
             <ChevronRightIcon class="text-on-surface-variant size-icon-sm shrink-0" />
           </button>

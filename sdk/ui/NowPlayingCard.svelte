@@ -344,9 +344,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <!-- The accent is on the word itself rather than on the row around it: the status
              word is the one thing here worth finding at a glance, and a refused track must
              not arrive in the same colour as a playing one. -->
-        <span class="truncate {$musicError ? 'text-error' : 'text-on-surface-variant'}"
-          >{statusLabel}</span
-        >
+        <span class="truncate {$musicError ? 'text-error' : 'text-on-surface-variant'}">
+          {statusLabel}
+        </span>
         {#if outLoud}
           <!-- The disclosure sits beside the status word rather than only in the standing
                line at the bottom of the Music screen, which is off-screen the moment the
@@ -362,9 +362,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <!-- `font-mono` only while this is an id rather than a reported title: an id reads as
            a code and a title does not. Truncated either way — a YouTube title outruns this
            row far more often than it fits it. -->
-      <span class="text-body-medium text-on-surface block truncate" class:font-mono={!labelIsTitle}
-        >{trackLabel || $t('ui.musicNothingLoaded')}</span
-      >
+      <span class="text-body-medium text-on-surface block truncate" class:font-mono={!labelIsTitle}>
+        {trackLabel || $t('ui.musicNothingLoaded')}
+      </span>
 
       {#if $musicError}
         <!-- The reason, and — only where there is a queue on screen to act on — what to do
@@ -374,15 +374,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
              Not truncated in the app: it is the one line on that screen explaining why
              nothing is happening, and half of it leaves somebody guessing. Truncated in
              the shade, where the row is one item in a list and the app is one tap away. -->
-        <span class="text-label-small text-error block" class:truncate={compact}
-          >{describeMusicError($musicError.reason, $t)}{compact
+        <span class="text-label-small text-error block" class:truncate={compact}>
+          {describeMusicError($musicError.reason, $t)}{compact
             ? ''
-            : ` · ${$t('ui.musicSkipOrRemove')}`}</span
-        >
+            : ` · ${$t('ui.musicSkipOrRemove')}`}
+        </span>
         {#if hiddenId}
-          <span class="text-label-small text-on-surface-variant block truncate font-mono"
-            >{hiddenId}</span
-          >
+          <span class="text-label-small text-on-surface-variant block truncate font-mono">
+            {hiddenId}
+          </span>
         {/if}
       {:else if nowSub}
         <span class="text-label-small text-on-surface-variant block truncate">{nowSub}</span>

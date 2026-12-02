@@ -187,12 +187,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </div>
 
       <div class="text-body-small text-on-surface-variant flex justify-between">
-        <span
-          >{$t('casino.staked', {
+        <span>
+          {$t('casino.staked', {
             stake: formatCurrency(stake),
             max: formatCurrency($config.bet_max)
-          })}</span
-        >
+          })}
+        </span>
         {#if refusedTap && stake > 0}
           <span class="text-error">{refusedTap}</span>
         {:else if stake > 0}

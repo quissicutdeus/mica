@@ -128,8 +128,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           >
             <span class="text-on-surface text-body-medium min-w-0 flex-1 truncate">
               {member.alias}{#if me}<span class="text-on-surface-variant">
-                  · {$t('darkchat.you')}</span
-                >{/if}
+                  · {$t('darkchat.you')}
+                </span>{/if}
             </span>
             {#if channel.is_owner && !me}
               <button

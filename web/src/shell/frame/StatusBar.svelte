@@ -193,8 +193,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <span
           class="text-body-small text-on-surface-variant"
           class:text-on-wallpaper={onWallpaper}
-          transition:fade={{ duration: 150 }}>{$formattedDate}</span
+          transition:fade={{ duration: 150 }}
         >
+          {$formattedDate}
+        </span>
       {/if}
       {#if pendingNotificationApps.length > 0 || $musicSource}
         <!-- Monochrome, matching the status bar's own `text-on-surface` — an app's
@@ -283,9 +285,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                the type scale and the only one that fits the remaining run before the
                cutout; it inherits the bar's own `text-on-surface` like the icons do,
                so it reads as one row rather than as a badge stuck on the end. -->
-            <span class="text-label-small" class:text-on-wallpaper={onWallpaper}
-              >+{hiddenNotificationCount}</span
-            >
+            <span class="text-label-small" class:text-on-wallpaper={onWallpaper}>
+              +{hiddenNotificationCount}
+            </span>
           {/if}
         </div>
       {/if}
@@ -313,8 +315,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <span
           class="text-body-small"
           class:text-error={$displayCharge <= 20}
-          class:text-on-wallpaper={onWallpaper}>{$displayCharge}%</span
+          class:text-on-wallpaper={onWallpaper}
         >
+          {$displayCharge}%
+        </span>
         <BatteryIcon class="h-3 w-6" charge={$displayCharge} />
       </div>
     </div>

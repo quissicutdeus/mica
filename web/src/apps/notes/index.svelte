@@ -285,8 +285,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             class="flex-1"
             variant="secondary"
             onclick={() => (isAdding = false)}
-            disabled={$busy}>{$t('notes.cancel')}</Button
+            disabled={$busy}
           >
+            {$t('notes.cancel')}
+          </Button>
           <Button class="flex-1" onclick={addNote} disabled={$busy}>
             {$busy ? $t('notes.saving') : $t('notes.save')}
           </Button>
@@ -350,8 +352,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               class="flex-1"
               variant="danger"
               onclick={() => (showDeleteConfirm = true)}
-              disabled={$busy}>{$t('notes.delete')}</Button
+              disabled={$busy}
             >
+              {$t('notes.delete')}
+            </Button>
             <Button class="flex-1" onclick={updateNote} disabled={$busy}>
               {$busy ? $t('notes.saving') : $t('notes.save')}
             </Button>

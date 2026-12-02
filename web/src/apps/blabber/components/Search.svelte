@@ -152,9 +152,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           onclick={() => ontag?.(tagRow.tag)}
         >
           <span class="text-on-surface text-body-medium">#{tagRow.tag}</span>
-          <span class="text-on-surface-variant text-body-small"
-            >{$t('blabber.tagUses', { uses: tagRow.uses })}</span
-          >
+          <span class="text-on-surface-variant text-body-small">
+            {$t('blabber.tagUses', { uses: tagRow.uses })}
+          </span>
         </button>
       {/each}
     {/if}

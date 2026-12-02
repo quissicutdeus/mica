@@ -104,6 +104,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
        text still gets its old width before truncating. -->
   <span
     class="text-on-surface text-body-small max-w-[72px] truncate px-1"
-    class:text-on-wallpaper={$wallpaperNeedsContrast}>{name}</span
+    class:text-on-wallpaper={$wallpaperNeedsContrast}
   >
+    {name}
+  </span>
 </button>

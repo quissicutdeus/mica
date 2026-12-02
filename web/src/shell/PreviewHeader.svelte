@@ -76,8 +76,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <span class="flex items-center gap-2 px-2">
       <span
         class="bg-primary text-on-primary text-label-small flex h-6 w-6 items-center justify-center rounded-chip font-bold"
-        aria-hidden="true">{OS_NAME.charAt(0)}</span
+        aria-hidden="true"
       >
+        {OS_NAME.charAt(0)}
+      </span>
       <span class="text-on-surface text-body-small font-semibold tracking-tight">{OS_NAME}</span>
     </span>
 

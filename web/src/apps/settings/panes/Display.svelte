@@ -138,8 +138,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             disabled={$homeGridColumns <= columnsMin}
             onclick={() => setHomeGridSize($homeGridColumns - 1, $homeGridRows)}
             class="bg-surface text-on-surface hover:bg-surface-container-high text-body-medium h-7 w-7 cursor-pointer rounded-full disabled:cursor-default disabled:opacity-40"
-            >−</button
           >
+            −
+          </button>
           <span class="text-on-surface w-4 text-center font-mono">{$homeGridColumns}</span>
           <button
             type="button"
@@ -147,8 +148,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             disabled={$homeGridColumns >= columnsMax}
             onclick={() => setHomeGridSize($homeGridColumns + 1, $homeGridRows)}
             class="bg-surface text-on-surface hover:bg-surface-container-high text-body-medium h-7 w-7 cursor-pointer rounded-full disabled:cursor-default disabled:opacity-40"
-            >+</button
           >
+            +
+          </button>
         </div>
       </div>
       <div class="text-body-medium flex items-center justify-between">
@@ -160,8 +162,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             disabled={$homeGridRows <= rowsMin}
             onclick={() => setHomeGridSize($homeGridColumns, $homeGridRows - 1)}
             class="bg-surface text-on-surface hover:bg-surface-container-high text-body-medium h-7 w-7 cursor-pointer rounded-full disabled:cursor-default disabled:opacity-40"
-            >−</button
           >
+            −
+          </button>
           <span class="text-on-surface w-4 text-center font-mono">{$homeGridRows}</span>
           <button
             type="button"
@@ -169,8 +172,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             disabled={$homeGridRows >= rowsMax}
             onclick={() => setHomeGridSize($homeGridColumns, $homeGridRows + 1)}
             class="bg-surface text-on-surface hover:bg-surface-container-high text-body-medium h-7 w-7 cursor-pointer rounded-full disabled:cursor-default disabled:opacity-40"
-            >+</button
           >
+            +
+          </button>
         </div>
       </div>
     </div>

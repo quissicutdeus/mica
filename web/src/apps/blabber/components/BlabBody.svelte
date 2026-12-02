@@ -44,14 +44,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <button
         type="button"
         class="text-primary font-semibold hover:underline"
-        onclick={() => onhandle?.(token.value)}>@{token.value}</button
+        onclick={() => onhandle?.(token.value)}
       >
+        @{token.value}
+      </button>
     {:else if token.kind === 'tag'}
       <button
         type="button"
         class="text-primary font-semibold hover:underline"
-        onclick={() => ontag?.(token.value)}>#{token.value}</button
+        onclick={() => ontag?.(token.value)}
       >
+        #{token.value}
+      </button>
     {:else}{token.value}{/if}
   {/each}
 </p>

@@ -70,9 +70,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     >
       <span class="flex flex-col">
         <span class="text-on-surface font-medium">{$t('settings.yourData.title')}</span>
-        <span class="text-on-surface-variant text-body-small"
-          >{$t('settings.yourData.subtitle')}</span
-        >
+        <span class="text-on-surface-variant text-body-small">
+          {$t('settings.yourData.subtitle')}
+        </span>
       </span>
       <ChevronRightIcon class="text-on-surface-variant size-icon-sm" />
     </button>

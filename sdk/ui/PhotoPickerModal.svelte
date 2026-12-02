@@ -220,9 +220,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           {$t('ui.removePhoto')}
         </Button>
       {/if}
-      <Button variant="secondary" class="text-body-small flex-1 py-2" onclick={onclose}
-        >{$t('ui.cancel')}</Button
-      >
+      <Button variant="secondary" class="text-body-small flex-1 py-2" onclick={onclose}>
+        {$t('ui.cancel')}
+      </Button>
     {/if}
   </div>
 </div>

@@ -156,9 +156,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                         textClass="text-lg"
                         bgClass="bg-yellow-600 shadow-elevation-3"
                       />
-                      <span class="text-on-surface text-body-small w-full truncate text-center"
-                        >{fav.firstname}</span
-                      >
+                      <span class="text-on-surface text-body-small w-full truncate text-center">
+                        {fav.firstname}
+                      </span>
                     </button>
                   {/each}
                 </div>
@@ -196,16 +196,22 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 {/each}
                 <button
                   class="bg-surface-container hover:bg-surface-container-low duration-short ease-standard flex h-16 w-16 items-center justify-center justify-self-center rounded-full text-2xl font-medium transition-colors"
-                  onclick={() => handleKeypad('*')}>*</button
+                  onclick={() => handleKeypad('*')}
                 >
+                  *
+                </button>
                 <button
                   class="bg-surface-container hover:bg-surface-container-low duration-short ease-standard flex h-16 w-16 items-center justify-center justify-self-center rounded-full text-2xl font-medium transition-colors"
-                  onclick={() => handleKeypad('0')}>0</button
+                  onclick={() => handleKeypad('0')}
                 >
+                  0
+                </button>
                 <button
                   class="bg-surface-container hover:bg-surface-container-low duration-short ease-standard flex h-16 w-16 items-center justify-center justify-self-center rounded-full text-2xl font-medium transition-colors"
-                  onclick={() => handleKeypad('#')}>#</button
+                  onclick={() => handleKeypad('#')}
                 >
+                  #
+                </button>
               </div>
 
               <div class="relative flex w-full max-w-[280px] items-center justify-center">
@@ -366,9 +372,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           >
             <MicrophoneIcon />
           </div>
-          <span class="text-body-small"
-            >{$callStore.muted ? $t('phone.unmute') : $t('phone.mute')}</span
-          >
+          <span class="text-body-small">
+            {$callStore.muted ? $t('phone.unmute') : $t('phone.mute')}
+          </span>
         </button>
 
         <!-- Keypad: purely local, so the in-call DTMF pad needs no plumbing. -->

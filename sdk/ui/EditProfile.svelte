@@ -87,9 +87,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     class="bg-surface-container text-on-surface placeholder-on-surface-variant text-body-medium mb-4 w-full rounded-box px-3 py-2.5 focus:outline-none"
   />
 
-  <label class="text-on-surface-variant text-body-small mb-1 block" for="{ids}-bio"
-    >{$t('ui.bio')}</label
-  >
+  <label class="text-on-surface-variant text-body-small mb-1 block" for="{ids}-bio">
+    {$t('ui.bio')}
+  </label>
   <textarea
     id="{ids}-bio"
     bind:value={bio}
@@ -98,14 +98,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     placeholder={$t('ui.bioPlaceholder')}
     class="bg-surface-container text-on-surface placeholder-on-surface-variant text-body-medium w-full resize-none rounded-box p-2.5 focus:outline-none"
   ></textarea>
-  <span class="text-on-surface-variant text-body-small mt-1 mb-4 text-right"
-    >{160 - bio.length}</span
-  >
+  <span class="text-on-surface-variant text-body-small mt-1 mb-4 text-right">
+    {160 - bio.length}
+  </span>
 
   <div class="flex gap-2">
-    <Button class="flex-1" variant="secondary" onclick={oncancel} disabled={busy}
-      >{$t('ui.cancel')}</Button
-    >
+    <Button class="flex-1" variant="secondary" onclick={oncancel} disabled={busy}>
+      {$t('ui.cancel')}
+    </Button>
     <Button class="flex-1" disabled={!dirty || busy} onclick={save}>
       {busy ? '…' : $t('ui.save')}
     </Button>

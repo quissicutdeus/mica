@@ -296,9 +296,9 @@ const { t } = useLocale();
 
 ```svelte
 <EmptyState title={$t('journal.empty')} />
-<Button onclick={save}
-  >{$busy ? $t('journal.saving') : $t('journal.save')}</Button
->
+<Button onclick={save}>
+  {$busy ? $t('journal.saving') : $t('journal.save')}
+</Button>
 ```
 
 A catalog is a flat object of strings, one entry per key:

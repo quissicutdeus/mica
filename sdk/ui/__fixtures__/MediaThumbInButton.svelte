@@ -44,8 +44,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         event.stopPropagation();
         onquote();
       }}
-      onkeydown={() => {}}>quote</span
+      onkeydown={() => {}}
     >
+      quote
+    </span>
   {/if}
   <MediaThumb {item} />
   {#if second}
