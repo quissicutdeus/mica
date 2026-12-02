@@ -218,17 +218,21 @@ export class NotificationsRepository extends SchemaRepository<NotificationItem> 
    * Expire the notifications past the window (MICA-428): `active` to `expired`, kept and hidden.
    * A `moderated` one, or one the player already cleared away to `deleted`, stays as it is.
    * `updated_at` is pinned: expiring is not an edit.
+   *
+   * The cutoff is the database's clock, `NOW() - INTERVAL ? DAY`, as in `contentRetention.ts`:
+   * `created_at` is a `timestamp` from `CURRENT_TIMESTAMP`, so it compares in the session's own
+   * zone. A cutoff built here was an ISO string, which MariaDB's default strict mode refuses in
+   * an `UPDATE` (ERROR 1292), so the prune failed on every start and expired nothing.
    */
   async pruneStale(retentionDays: number): Promise<number> {
     // Never before `micaschema apply` gives the ENUM `expired`: `sql_mode=''` would write ''.
     if (!(await statusWritesMayRun('the notification prune', { mica_notifications: [EXPIRED] }))) {
       return 0;
     }
-    const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
     const result = await Database.query<{ affectedRows?: number }>(
       `UPDATE mica_notifications SET status = ?, updated_at = updated_at
-       WHERE status = 'active' AND created_at < ?`,
-      [EXPIRED, cutoff]
+       WHERE status = 'active' AND created_at < NOW() - INTERVAL ? DAY`,
+      [EXPIRED, retentionDays]
     );
     return result && typeof result === 'object' && 'affectedRows' in result
       ? Number(result.affectedRows)

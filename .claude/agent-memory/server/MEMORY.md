@@ -82,3 +82,4 @@ after the link — `lane-protocol` has why.
 - [A taint scan counts Repository.delete and guard verdicts as state](taint-scan-delete-is-a-repository.md)
 - [A dropped guard can fail closed downstream](a-dropped-guard-can-fail-closed.md)
 - [A snapshot of `emitNet.mock.calls` keeps growing](mock-calls-is-a-live-array.md)
+- [An ISO cutoff fails only in strict mode](iso-cutoff-fails-only-in-strict-mode.md)
