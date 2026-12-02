@@ -264,26 +264,26 @@ reading a ticket, commit-message shape, PR body, filing a backlog item.
 
 ## 3. TypeScript is split by package — on purpose
 
-| Package                     | Version               | Checked by                                     |
-| --------------------------- | --------------------- | ---------------------------------------------- |
-| root (`client/`, `server/`) | **7.x** (Go-native)   | `tsc --noEmit -p <target>/tsconfig.json`       |
-| `web/`                      | **6.x** (JS-based)    | `svelte-check` + `tsc -p tsconfig.node.json`   |
-| `sdk/`                      | **6.x** _and_ **7.x** | `svelte-check` whole; `tsc` over its pure core |
+| Package                     | Version                | Checked by                                       |
+| --------------------------- | ---------------------- | ------------------------------------------------ |
+| root (`client/`, `server/`) | **7.0** (Go-native)    | `tsc --noEmit -p <target>/tsconfig.json`         |
+| `web/`                      | **7.1 beta** + **6**   | `svelte-check` on 7.1; `tsconfig.node.json` on 6 |
+| `sdk/`                      | **7.1 beta** + **7.0** | `svelte-check` whole; root `tsc` over pure core  |
 
-Deliberate, not drift: TypeScript 7.0 ships without the stable compiler API
-`svelte-check` needs, so `web/` and `sdk/` wait for 7.1 and **unblock together —
-neither can move first**. Do not "align" the versions (§2.6).
+Deliberate: `svelte-check` reaches 7.1's native API through the
+`@typescript/native` alias (`--tsgo-experimental-api`; never plain `--tsgo`) and
+needs TS 6 beside it, as does `typescript-eslint`. A bare `tsc` in `web/` or
+`sdk/` is the 7.1 beta. Do not "align" the versions (§2.6).
 
 - **Run `pnpm typecheck`, never `typecheck:web` alone.** The targets run
   different compilers, so one proves nothing about another.
-- **`client/` and `server/` are checked more strictly than `web/`**, and are
-  plain directories sharing root's `node_modules`, not workspace packages.
-  `@shared/types` is a tsconfig path alias — `pnpm add @shared/types` will fail.
+- **`client/` and `server/` are plain directories** sharing root's
+  `node_modules`, not workspace packages. `@shared/types` is a tsconfig path
+  alias — `pnpm add @shared/types` will fail.
 - **The CLI is authoritative** when the editor disagrees.
 
-Why each pin exists, the silent `sdk/` partition drift that
-`scripts/check-sdk-partition.js` is the only thing to report, the ES target
-split, and what unblocks the upgrade:
+Why each pin exists, the `sdk/` partition drift only
+`scripts/check-sdk-partition.js` reports, the ES targets, and what ends it:
 [`docs/typescript-split.md`](docs/typescript-split.md).
 
 ---

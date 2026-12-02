@@ -20,11 +20,12 @@
     "noUnusedLocals": true,
     "moduleDetection": "force",
     /**
-     * MICA-172. TypeScript is pinned to 6.x here for the same reason `web/` is, and it is
-     * the SDK's own reason rather than an inherited one: this package contains 85 `.svelte`
-     * files, so it needs `svelte-check`, which needs `svelte2tsx`, which needs the stable
-     * programmatic compiler API that does not land until TS 7.1. Both packages unblock at
-     * the same moment; there is no version split to design for.
+     * MICA-172, MICA-486. This package contains `.svelte` files, so it needs `svelte-check`,
+     * which now reads its types with TypeScript 7.1 (beta) through the
+     * `@typescript/native` alias and `--tsgo-experimental-api` — the same as `web/`. The
+     * bare `typescript` here stays 6.x beside it: `svelte-check` refuses to start without
+     * it and `typescript-eslint` loads it. So a bare `typescript` and the compiler that
+     * checks this file disagree by design (AGENTS.md §3).
      *
      * `@mica/shared` is a sibling from here rather than something to climb out of `web/` to reach
      * — one of the four reasons this package moved to the root. The `@mica/sdk` self-

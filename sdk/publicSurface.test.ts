@@ -2835,10 +2835,12 @@ const BASELINE_TYPE_SHAPES: Record<string, string[]> = {
  *   tightened constraint is a changed line. A renamed type parameter or parameter is a changed
  *   line too, and breaks nobody; it is accepted like a widening.
  *
- * The printer is TypeScript 6 through `typescript-ast-parser`, the version `svelte-check`
- * runs over this package. TypeScript 7, which `tsc` runs over the SDK's pure core, ships no
- * compiler API before 7.1 and cannot be asked, so TS 6 is authoritative here; `prints with the
- * compiler svelte-check uses` holds the two pins together, and says what to do when one moves.
+ * The printer is TypeScript 6 through `typescript-ast-parser`, the version an add-on's own
+ * `pnpm check` runs: `svelte-check` on `tools/addon-template`'s `typescript` pin, with no
+ * native compiler. This package's own `svelte-check` reads it with 7.1 now, but the baseline
+ * is the contract as an add-on author's checker reads it, so the template's pin is the one
+ * that matters; `prints signatures with the compiler an add-on's check runs` holds the printer
+ * to it, and says what to do when one moves.
  *
  * Captured once from the tree at `5e384216`. An entry is edited for a **widening only**, with
  * a comment above it naming the ticket and why every existing call still compiles. A
@@ -4021,24 +4023,47 @@ describe('the SDK public surface (MICA-125)', () => {
       ]);
     });
 
-    it('prints signatures with the compiler svelte-check uses', () => {
-      // MICA-460. `BASELINE_SIGNATURES` is text a compiler printed, so it is only comparable
-      // with text the same compiler prints. `typescript-ast-parser` is the copy this file can
-      // ask; `sdk/`'s own `typescript` is what `svelte-check` runs. TypeScript 7 has no API
-      // to ask before 7.1, so TS 6 is the authoritative printer — and when either pin moves,
-      // a printer change is not an SDK change.
-      const sdkTypescript = createRequire(join(SDK_DIR, 'package.json'))(
-        'typescript/package.json'
-      ).version;
+    it("prints signatures with the compiler an add-on's check runs", () => {
+      // MICA-460, repointed by MICA-486. `BASELINE_SIGNATURES` is the published contract as
+      // an add-on author's checker reads it, and it is text a compiler printed, so it means
+      // that only while the printer is the compiler the author runs. An add-on's `pnpm check`
+      // is `svelte-check` on the add-on template's own `typescript` pin, with no
+      // `--tsgo-experimental-api` — so that pin, not `sdk/`'s, is the one to hold.
+      // `sdk/`'s `typescript` is still 6, but only because `svelte-check` refuses to start
+      // without it and `typescript-eslint` loads it; this package's own `svelte-check` reads
+      // its types with 7.1 through `@typescript/native`, so its 6 prints nothing anyone reads.
+      const template = JSON.parse(
+        readFileSync(join(SDK_DIR, '..', 'tools', 'addon-template', 'package.json'), 'utf8')
+      ) as { scripts?: Record<string, string>; devDependencies?: Record<string, string> };
+      const pin = template.devDependencies?.typescript;
+      const recapture =
+        'When the compiler moves, re-capture BASELINE_SIGNATURES in its own commit and ' +
+        'confirm the diff is printing only — the same functions, the same parameters and ' +
+        'returns, spelled differently — before anything else lands on top';
+      // A caret or a range lets an author install a minor the printer is not, so the pin has
+      // to name one minor for the comparison below to mean anything.
+      const pinned = /^~?(\d+\.\d+)\.\d+$/.exec(pin ?? '');
+      expect(
+        pinned,
+        `tools/addon-template/package.json pins typescript as ${String(pin)}. It must name ` +
+          'one minor (`~X.Y.Z` or `X.Y.Z`): BASELINE_SIGNATURES is printed by one compiler, ' +
+          'and a floating pin lets an add-on check with another'
+      ).not.toBeNull();
+      // The premise this test rests on: an add-on's checker is that pin, not a native
+      // compiler beside it. The flag is how this test's last premise went false unnoticed.
+      expect(
+        template.scripts?.check ?? '',
+        "the add-on template's `check` script runs svelte-check through a native compiler, " +
+          'so its `typescript` pin is no longer what reads an add-on. Repoint this test at ' +
+          'whatever is'
+      ).not.toContain('--tsgo');
       const minor = (version: string): string => version.split('.').slice(0, 2).join('.');
       expect(
         minor(ts.version),
-        `typescript-ast-parser is ${ts.version} and sdk/'s typescript is ${sdkTypescript}. ` +
-          'BASELINE_SIGNATURES was printed by the first and must read the way the second ' +
-          'checks this package. When the compiler moves, re-capture it in its own commit and ' +
-          'confirm the diff is printing only — the same functions, the same parameters and ' +
-          'returns, spelled differently — before anything else lands on top'
-      ).toBe(minor(sdkTypescript));
+        `typescript-ast-parser is ${ts.version} and the add-on template pins typescript ` +
+          `${String(pin)}. BASELINE_SIGNATURES was printed by the first and must read the way ` +
+          `the second checks an add-on. ${recapture}`
+      ).toBe(pinned?.[1]);
     });
   });
 

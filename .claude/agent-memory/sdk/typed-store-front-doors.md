@@ -17,10 +17,11 @@ obvious:
   not an action falls back to the constraint, so the message prints
   `AddonActionName<…>` with "Did you mean". Guard the union fallback
   (`IsOne<L>`) so it does not distribute into one sentence per action.
-- **TS 6 and TS 7 report overload failures differently.** TS 6, which
-  svelte-check and every add-on use, lists each overload's error. TS 7 lists
-  only the last one. So putting the string form last costs nothing for authors.
-  It reads worse only in the root `tsc` partition, which excludes tests anyway.
+- **TS 6 and TS 7 report overload failures differently.** TS 6, which every
+  add-on's `pnpm check` uses (the template pins it), lists each overload's
+  error. TS 7 lists only the last one. So putting the string form last costs
+  nothing for authors. Since MICA-486 this repo's own svelte-check runs 7.1, so
+  in-repo (`sdk/`, `web/`, root `tsc`) these errors print last-only too.
 - **The server parses add-on input strictly.** `addonInputSchema` refuses
   unknown keys. A CRUD store sends the whole row to `update`, so that action
   must declare every row field. It also sends `{ id }` alone to `remove`, and a

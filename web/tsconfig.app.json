@@ -8,8 +8,9 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     // No `typeRoots`, on purpose. With one set, TypeScript 7 resolves each `types` entry
-    // against it alone and fails TS2688 on `svelte` and `vite/client`, which are not
-    // `@types/*` packages; TS 6 finds all three without it. Re-adding it breaks the 7.1 move.
+    // against it alone and cannot find `svelte` or `vite/client`, which are not `@types/*`
+    // packages. `svelte-check` runs this config on 7.1 (`--tsgo-experimental-api`), so
+    // re-adding it fails `pnpm run check` with "Cannot find type definition file for 'svelte'".
     "types": ["node", "svelte", "vite/client"],
     "noEmit": true,
     "allowJs": true,

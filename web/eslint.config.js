@@ -9,9 +9,11 @@ import prettier from 'eslint-config-prettier';
 /**
  * web/ has its own eslint + typescript-eslint install, separate from root's —
  * typescript-eslint currently hard-refuses to load at all when it can resolve
- * a TypeScript 7.x anywhere on its module path (AGENTS.md §3: root runs 7.x,
- * web/ runs 6.x on purpose). Running from within web/, with its own
- * node_modules, keeps this resolving 6.x. See ../eslint.config.js and
+ * a TypeScript 7.x anywhere on its module path (AGENTS.md §3: root runs 7.0).
+ * web/ keeps `typescript` on 6.x for this (and for `tsconfig.node.json`);
+ * svelte-check's 7.1 comes in under the `@typescript/native` alias, which
+ * `require('typescript')` never resolves. Running from within web/, with its
+ * own node_modules, keeps this resolving 6.x. See ../eslint.config.js and
  * ../.oxlintrc.json for client/server/shared, which can't use this path yet.
  */
 export default tseslint.config(

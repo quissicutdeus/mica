@@ -44,12 +44,15 @@
    * their dependencies regardless (823 files either way, and an error injected into an
    * "excluded" file is still reported).
    *
-   * That was preferred to installing TS 7 into this package under an alias. The alias works
-   * and keeps the bare `typescript` specifier at 6.0.3, which is what `typescript-eslint`
-   * resolves and refuses to run without — but it was tried on this tree and pnpm hands the
-   * aliased package's bin the same name, so `sdk/node_modules/.bin/tsc` silently became
-   * 7.0.2 while `require('typescript')` stayed 6.0.3. A package whose two answers for "which
-   * TypeScript" disagree is a worse trap than reaching for root's binary.
+   * This file is checked by root's 7.0 `tsc`, not by one installed in this package. A TS 7
+   * alias here was once rejected for this pass: pnpm hands the aliased package's bin the
+   * same name, so `sdk/node_modules/.bin/tsc` silently becomes 7.x while
+   * `require('typescript')` stays 6.0.3. MICA-486 installed that alias anyway
+   * (`@typescript/native`, 7.1 beta) because `svelte-check` needs it, so the two answers for
+   * "which TypeScript" now do disagree in this package. It is safe only because nothing in
+   * `sdk/` runs a bare `tsc`: `typecheck:sdk` invokes root's from the repo root, and the
+   * package's own scripts are `svelte-check` and ESLint. A script that ran `tsc` with `sdk/`
+   * as its working directory would get 7.1, not this pass's 7.0.
    *
    * ## The exclude list is the partition, and it is checked
    *

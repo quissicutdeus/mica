@@ -8,11 +8,11 @@
  * MICA-184. The SDK's pure-TypeScript core is checked by TypeScript 7, and this proves
  * the set of files that gets that treatment is exactly the right one.
  *
- * `sdk/` contains 85 `.svelte` files, so it needs `svelte-check`, which needs `svelte2tsx`,
- * which needs a stable programmatic compiler API that does not land until TypeScript 7.1
- * (AGENTS.md §3). But only five of the package's 170 non-test `.ts` files actually reach a
- * `.svelte` — the barrels `index.ts`, `addon.ts`, `core.ts`, `components.ts`, `icons.ts`.
- * The other 165 are ordinary TypeScript and are held to the same TS 7 that already checks
+ * `sdk/` contains `.svelte` files, so it needs `svelte-check`, which reads them with
+ * TypeScript 7.1 (beta) through the `@typescript/native` alias (AGENTS.md §3). But only five
+ * of the package's non-test `.ts` files actually reach a `.svelte` — the barrels `index.ts`,
+ * `addon.ts`, `core.ts`, `components.ts`, `icons.ts`; the script prints the counts. The rest
+ * are ordinary TypeScript and are held to the same TS 7.0 `tsc` that already checks
  * `client/` and `server/`, through `sdk/tsconfig.tsc.json`.
  *
  * ## This is additive, and that is worth being exact about

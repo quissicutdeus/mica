@@ -21,9 +21,10 @@ import prettier from 'eslint-config-prettier';
  *
  * It also has to be its own install for a harder reason, the same one `web/eslint.config.js`
  * documents: typescript-eslint hard-refuses to load when it can resolve TypeScript 7.x
- * anywhere on its module path, and root runs 7.x while this package and `web/` run 6.x
- * (AGENTS.md §3). Running from within `sdk/`, against `sdk/node_modules`, is what keeps this
- * resolving 6.x.
+ * anywhere on its module path, and root runs 7.x while this package and `web/` keep a bare
+ * `typescript` at 6.x for ESLint and `svelte-check`'s startup — `svelte-check` itself reads
+ * types with 7.1 through the `@typescript/native` alias (AGENTS.md §3). Running from within
+ * `sdk/`, against `sdk/node_modules`, is what keeps this resolving 6.x.
  *
  * The cost is real and worth naming: this file and `web/eslint.config.js` are near-copies
  * and can drift. The alternative — one config reaching across a package boundary — trades a

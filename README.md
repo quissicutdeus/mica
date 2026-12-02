@@ -262,7 +262,7 @@ decision, recorded in [`docs/decisions.md`](docs/decisions.md).
   domain, in `web/src/services/` (server-backed caches) and
   `web/src/shell/state/` (state the phone itself owns).
   [Vite](https://vitejs.dev/), hand-written CSS (Material 3 tokens + a utility
-  layer), [TypeScript 6](https://www.typescriptlang.org/). Tested with
+  layer), [TypeScript](https://www.typescriptlang.org/). Tested with
   [Playwright](https://playwright.dev/) (E2E) and [Vitest](https://vitest.dev/)
   (unit).
 - **Backend (Client/Server)**: TypeScript 7 compiled via high-performance
@@ -274,10 +274,10 @@ decision, recorded in [`docs/decisions.md`](docs/decisions.md).
   remote-device/external sync, with reconnection and request timeouts built in.
 - **Database**: MySQL / MariaDB via `oxmysql` with foreign keys, compound
   indexes, and status moderation
-- **Package Manager**: `pnpm` Workspaces — `web/` is a separate pnpm package
-  (and pinned to TypeScript 6) so its typechecking tool, which needs an older
-  compiler API, can stay on a different TS version than `client/`/`server/`
-  (TypeScript 7) without either side compromising; see
+- **Package Manager**: `pnpm` Workspaces — `web/`, `sdk/` and `shared/` are
+  separate packages. TypeScript versions differ across the repo on purpose:
+  Svelte is type-checked on a 7.1 beta, with TypeScript 6 kept beside it for the
+  tools that still need it; see
   [AGENTS.md §3](AGENTS.md#3-typescript-is-split-by-package--on-purpose).
 
 ---
