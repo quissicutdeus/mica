@@ -231,19 +231,18 @@ not work around it.
     exception and stays gitignored. Config for other assistants (`.cursor/`,
     `.continue/`) stays out.
 
-11. **One planning system of record, the Jira project `MICA`, and do not create
-    a second.** It is a pure backlog — proposed-but-unbuilt work, nothing that
-    describes code that exists: a shipped proposal gets its issue closed, not
-    relabeled "done" in place. Do not restart `docs/roadmap.md` (its
-    predecessor) or any committed file as a shadow backlog, and do not keep an
-    untracked local plan either. A design doc names the Jira key it corresponds
-    to (`MICA-16`) — **the key only, never the site URL**, which identifies the
-    owner.
+11. **One planning system of record, this repo's Forgejo issues, and do not
+    create a second.** It is a pure backlog — proposed-but-unbuilt work, nothing
+    that describes code that exists: a shipped proposal gets its issue closed,
+    not relabeled "done" in place. Do not restart `docs/roadmap.md` or any
+    committed file as a shadow backlog, and do not keep an untracked local plan
+    either. A design doc names the issue key it corresponds to (`MICA-16`) —
+    **the key only, never the site URL**, which identifies the owner.
 
     **A ticket is for what you would otherwise forget, not for everything.** A
     fix that ships within the hour does not need one; the commit is the record.
 
-12. **A branch is named for its Jira key** — `MICA-<n>`, optionally with a
+12. **A branch is named for its issue key** — `MICA-<n>`, optionally with a
     lowercase slug (`MICA-56`, `MICA-56-bank-send`). `main` and `dev` are the
     only other legal names — no `feature/`, no tool-generated names, no
     `claude/…`.

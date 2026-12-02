@@ -1,7 +1,7 @@
 ---
 name: ticket-flow
 description:
-  Start, track, or land a piece of work — read a Jira MICA ticket, name a
+  Start, track, or land a piece of work — read a MICA issue on Forgejo, name a
   branch, write a commit message, open or update a PR, file a backlog item. Use
   before writing any branch name, commit message, PR body, or issue comment for
   this repo.
@@ -9,11 +9,11 @@ description:
 
 # Ticket, branch, commit, PR
 
-## Jira `MICA` is the only planning system, and there is not a second one
+## Forgejo issues are the only planning system, and there is not a second one
 
-It is a **pure backlog** — proposed-but-unbuilt work and app ideas. Nothing in
-it describes code that exists: a shipped proposal gets its issue **closed**, not
-relabeled "done" in place.
+They are a **pure backlog** — proposed-but-unbuilt work and app ideas. Nothing
+in them describes code that exists: a shipped proposal gets its issue
+**closed**, not relabeled "done" in place.
 
 - Do not restart `docs/roadmap.md` (its predecessor) or any other committed file
   as a shadow backlog.
@@ -28,10 +28,35 @@ issue when the work is deferred, when it is worth doing but not now, or when you
 want the shape of it written down before starting. The rules above govern where
 a plan lives, not whether small work must have one.
 
-The Atlassian Rovo MCP tools reach it: `getAccessibleAtlassianResources` for the
-cloud id, then `searchJiraIssuesUsingJql` / `getJiraIssue` / `createJiraIssue` /
-`transitionJiraIssue`. Read the ticket before starting — the acceptance criteria
-are frequently more specific than the request that pointed you at it.
+The Forgejo MCP tools reach them, with owner `quissicutdeus` and repo `mica`:
+`get_issue_by_index`, `list_repo_issues`, `search_issues`, `create_issue`,
+`update_issue`, `add_issue_labels`, `remove_issue_labels`, `issue_state_change`,
+`create_issue_comment` and `add_issue_dependency`. Read the ticket before
+starting — the acceptance criteria are frequently more specific than the request
+that pointed you at it.
+
+### Keys
+
+Issue `#n` is `MICA-n`, and either may be written. Keys up to `MICA-484` came
+over from the previous tracker with their numbers intact. Forgejo numbers issues
+and PRs from one shared counter, so a new key is whatever number it hands out,
+and keys are not contiguous across issues. Nobody can know the number up front:
+create the issue, then retitle it `MICA-<n>: <summary>` with the one it got.
+
+### Labels and state
+
+- **Workflow** is one exclusive scoped label: `status/backlog`,
+  `status/selected-for-development`, `status/on-hold` or `status/testing`.
+  Moving a ticket to Testing means swapping its `status/*` label to
+  `status/testing`.
+- **Closed means done.** A closed issue that ended any other way also carries a
+  `resolution/<x>` label; create the label if the repo does not have it yet. No
+  closing keywords (`Closes #n`) in a commit: Forgejo would close the issue on a
+  push to `dev`, and landed work goes to `status/testing`, not closed.
+- **Kind and order** are `type/{task,story,bug,epic}` and
+  `priority/{highest,high,medium,low,lowest}`. There is no rank: priority is the
+  only ordering, so do not invent another.
+- **One ticket blocking another** is a Forgejo issue dependency.
 
 ## Branch names
 

@@ -33,8 +33,8 @@ import {
  * Marketplace — sat here as manifests with no code behind them, so the Store's catalog was
  * mostly fiction and installing any of it got a screen apologising for itself. Both are gone.
  * An app appears in the Store by *existing* and shipping `core: false`; the ideas the
- * fictions stood in for are tracked in the micaOS Jira project (`MICA`), which
- * cannot pretend to be installable.
+ * fictions stood in for are tracked as micaOS issues (`MICA-<n>`), which cannot
+ * pretend to be installable.
  *
  * A function, not a constant, and it has to be. The registry globs every manifest eagerly,
  * each manifest imports `@mica/sdk`, and the SDK barrel reaches back into the registry —

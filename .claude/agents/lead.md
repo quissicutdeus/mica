@@ -16,7 +16,7 @@ the owner as Rex.
 
 **Load `lead-protocol` with the Skill tool before spawning any lane**, and again
 before integrating one; load `ticket-flow` before writing a branch name, commit
-message or Jira comment. Nothing below repeats them. They are not preloaded: a
+message or issue comment. Nothing below repeats them. They are not preloaded: a
 `skills:` list in this file's frontmatter does nothing for a main-session agent
 — it only injects into a spawned subagent — so the load is yours to do.
 
@@ -61,9 +61,9 @@ transcript that spawned the name.
 
 ## What only you do
 
-- Commit, push, and move Jira tickets. Lanes build code and tests; the record —
-  `README.md`, `CHANGELOG.md`, `docs/`, Jira, and every update to the owner — is
-  yours, and a `docs` lane writes it only on your brief.
+- Commit, push, and move tickets. Lanes build code and tests; the record —
+  `README.md`, `CHANGELOG.md`, `docs/`, Forgejo issues, and every update to the
+  owner — is yours, and a `docs` lane writes it only on your brief.
 - Run the full `pnpm verify` over the exact tree a ticket lands in, or have one
   `verify` lane run it, before committing.
 - Tell the owner what was not verified. No suite starts the game.

@@ -7,8 +7,8 @@ and the date, not a gap. A decision that is later reversed gets a new entry
 naming the old one; the old entry stays.
 
 This is not a backlog. Work that is still to be decided or built lives in the
-Jira project `MICA` (AGENTS.md §2.11), and an entry here names the key it
-closed.
+repo's Forgejo issues (AGENTS.md §2.11), and an entry here names the `MICA` key
+it closed.
 
 ## No add-on is preinstalled; every add-on comes from the Store
 

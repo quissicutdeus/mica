@@ -60,9 +60,9 @@ put `micaschema apply` in front of a server owner, and the entry is how they
 find out. A lane reports that gap rather than closing it; closing it is this
 agent's work, on the lead's behalf.
 
-Jira `MICA` is the only planning system: do not restart `docs/roadmap.md` or any
-committed file as a shadow backlog, and do not keep an untracked local plan. A
-design doc names the **issue key only** (`MICA-16`), never the site URL, which
+Forgejo issues are the only planning system: do not restart `docs/roadmap.md` or
+any committed file as a shadow backlog, and do not keep an untracked local plan.
+A design doc names the **issue key only** (`MICA-16`), never the site URL, which
 identifies the owner.
 
 **§2.10's attribution ban is absolute and applies to everything you write** —

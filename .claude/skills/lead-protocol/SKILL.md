@@ -26,10 +26,10 @@ every code-writing agent type preloads; do not repeat it in a brief.
 - **`SDK_CONTRACT_VERSION` moves only on the owner's explicit word**
   (2026-11-09). A change that would need a bump is a finding for the owner, not
   a decision for the lead; find a non-breaking shape or hold the change.
-- **The lead owns the record.** `README.md`, `CHANGELOG.md`, `docs/`, Jira
-  transitions and every update to the owner come from the lead. Lanes build code
-  and tests, report to the lead only, and report a gap rather than close it — a
-  lane that hits a red docs gate leaves it red.
+- **The lead owns the record.** `README.md`, `CHANGELOG.md`, `docs/`, issue
+  status changes and every update to the owner come from the lead. Lanes build
+  code and tests, report to the lead only, and report a gap rather than close it
+  — a lane that hits a red docs gate leaves it red.
 
 ## Split the work before naming anyone
 
@@ -141,7 +141,7 @@ report opens with `uncommitted:` and its paths rather than a sha. Then:
 
 - the file fence, the sibling lanes' files as off-limits, and "stop and report
   rather than edit outside it";
-- `README.md`, `CHANGELOG.md`, `docs/` and Jira as off-limits;
+- `README.md`, `CHANGELOG.md`, `docs/` and Forgejo issues as off-limits;
 - the **exact** gate commands: `prettier --check` on its files, one typecheck
   target, `vitest run` on its own test files **and every suite that mocks a
   module it changes**, `pnpm lint:ts`, plus `pnpm lint:web` or `pnpm lint:sdk`
@@ -280,8 +280,8 @@ message reads as something to answer instead of something to execute.
 - Remove a lane worktree, then delete both its ticket branch and the
   `worktree-agent-*` branch, which survives the worktree.
 - Keep a `git push` in a Bash call of its own — the bash guard can refuse a
-  whole call for one part of it — and move a Jira ticket only after the push's
-  output confirms it.
+  whole call for one part of it — and move a ticket only after the push's output
+  confirms it.
 
 ## If the lead's session dies
 

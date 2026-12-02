@@ -2386,10 +2386,10 @@ by `pnpm generate:locales`, and `pnpm verify` fails when they drift. English and
 German strings change in `web/src/apps/<id>/locales/`, `web/src/shell/locales/`
 and `sdk/ui/locales/`.
 
-Planning lives in the Jira project **MICA**, and nowhere else — there is no
-roadmap file in this repo and re-adding one is explicitly out of bounds
-(AGENTS.md §2.11). A design doc or phased plan here should name the issue key it
-corresponds to (`MICA-16`) — the key, never the site URL.
+Planning lives in this repo's Forgejo issues, keyed `MICA-<n>`, and nowhere else
+— there is no roadmap file in this repo and re-adding one is explicitly out of
+bounds (AGENTS.md §2.11). A design doc or phased plan here should name the issue
+key it corresponds to (`MICA-16`) — the key, never the site URL.
 
 `pnpm verify` is the gate for any change, and CI runs the same command.
 
