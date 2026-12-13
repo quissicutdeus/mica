@@ -8,6 +8,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import esbuild from 'esbuild';
 import mysql from 'mysql2/promise';
+import { ensureStrictSqlMode } from './lib/mariadb-harness.js';
 
 /**
  * Run the versioned migrations against a real MariaDB, in a throwaway container.
@@ -3062,11 +3063,16 @@ const runAuditChangedMigration = async ({ connection, schemaFile, hasPlayers, se
  * code's write anyway and stores `''`, and the row's status is gone. The new code asks
  * `statusWritesMayRun` first: the prune and the purge write nothing and say once that the
  * database needs `micaschema apply`; after it runs, the prune does its work.
+ *
+ * Only the old code's write needs `sql_mode=''` — that is the scenario, not the setting
+ * (MICA-488). The moment the new code takes over, the session goes back to the strict mode the
+ * harness gave it, so the prune below is the statement a real server runs: the one that shipped
+ * with an ISO string bound to a `timestamp` errors here instead of warning.
  */
 const runHeldBeforeApply = async ({ connection, schemaFile, hasPlayers, server }) => {
   const variant = hasPlayers ? 'qb' : 'esx';
   const label = `${schemaFile} held before apply`;
-  step(`${schemaFile} — sweeps held until micaschema apply, on a ${variant} database, sql_mode ''`);
+  step(`${schemaFile} — sweeps held until micaschema apply, on a ${variant} database`);
 
   await connection.query(`DROP DATABASE IF EXISTS \`mica_held_${variant}\``);
   await connection.query(`CREATE DATABASE \`mica_held_${variant}\``);
@@ -3074,6 +3080,7 @@ const runHeldBeforeApply = async ({ connection, schemaFile, hasPlayers, server }
   if (hasPlayers) await connection.query(PLAYERS_TABLE);
   await connection.query(fs.readFileSync(path.join(root, schemaFile), 'utf8'));
   const A = hasPlayers ? 'CIT_A' : SWEEP_LIVE;
+  const [[{ mode: savedSqlMode }]] = await connection.query('SELECT @@SESSION.sql_mode AS mode');
   await connection.query("SET SESSION sql_mode = ''");
   try {
     // Before 0015: no `expired` and no `erased` on the notifications ENUM, and 0015 pending.
@@ -3106,6 +3113,12 @@ const runHeldBeforeApply = async ({ connection, schemaFile, hasPlayers, server }
       await statusOf('mica_notifications', 2),
       ''
     );
+
+    // The demo above is the only part that needs the lax mode. Everything the new code does
+    // from here runs under the harness's strict session (MICA-488), so the prune below is the
+    // statement a real server runs — and would error here if it ever bound a string to a
+    // timestamp again.
+    await connection.query('SET SESSION sql_mode = ?', [savedSqlMode]);
 
     server.resetStatusWrites();
     runningFramework(server, hasPlayers);
@@ -3148,7 +3161,7 @@ const runHeldBeforeApply = async ({ connection, schemaFile, hasPlayers, server }
       [1, 'expired']
     );
   } finally {
-    await connection.query('SET SESSION sql_mode = @@GLOBAL.sql_mode');
+    await connection.query('SET SESSION sql_mode = ?', [savedSqlMode]);
     server.resetStatusWrites();
   }
 };
@@ -4786,6 +4799,10 @@ const main = async () => {
       container = startContainer();
       connection = await connectWhenReady(container.port);
     }
+    // MICA-488: every session runs in MariaDB's default strict mode. oxmysql sets no sql_mode,
+    // so a real server inherits the (strict) server default, and a lax session hides the errors
+    // one throws — the prune's ERROR 1292 passed every gate under one.
+    await ensureStrictSqlMode(connection, 'the migrations connection');
     installOxmysql(connection);
     const server = await loadServerModule();
 
@@ -4914,7 +4931,9 @@ const main = async () => {
       server
     });
 
-    // Review of MICA-428–430: nothing writes a status before `micaschema apply`, under sql_mode ''.
+    // Review of MICA-428–430: nothing writes a status before `micaschema apply` — the old
+    // code's write is demonstrated under `sql_mode=''`, everything after it under the harness's
+    // strict session (MICA-488).
     await runHeldBeforeApply({ connection, schemaFile: 'mica.sql', hasPlayers: true, server });
     await runHeldBeforeApply({ connection, schemaFile: 'mica.esx.sql', hasPlayers: false, server });
 

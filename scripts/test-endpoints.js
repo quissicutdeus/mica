@@ -7,7 +7,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import esbuild from 'esbuild';
 import { createRuntime } from './lib/fivem-server-runtime.js';
-import { IMAGE, openDatabase, step } from './lib/mariadb-harness.js';
+import { IMAGE, ensureStrictSqlMode, openDatabase, step } from './lib/mariadb-harness.js';
+import { unexpectedFailureLines } from './lib/log-gate.js';
 import { connectAsOxmysql, createOxmysql } from './lib/oxmysql-shim.js';
 import { runAccessMatrix } from './lib/access-matrix.js';
 
@@ -337,6 +338,10 @@ const startShape = async ({ db, kind }) => {
   await admin.query(fs.readFileSync(path.join(root, schemaFile), 'utf8'));
 
   const ox = await connectAsOxmysql(db.config, database);
+  // MICA-488: the session every query of the shipped server runs on. oxmysql sets no
+  // sql_mode, so a real server inherits MariaDB's strict default here — and a lax session
+  // would hide an ERROR 1292 the way the prune's ISO string once did.
+  await ensureStrictSqlMode(ox, `the oxmysql session under test (${kind})`);
   const shim = createOxmysql(ox);
   const qb = kind === 'qb' ? createQbCore() : null;
   const runtime = createRuntime({
@@ -3028,7 +3033,27 @@ const runShape = async (db, kind) => {
   console.log(`\n${kind}: ${checksRun - before} checks passed.`);
 };
 
+/**
+ * `[mica] … failed` lines a run may contain (MICA-488). Empty, deliberately: a failure line
+ * the shipped server logs means something broke and moved on, and this suite fails on it. An
+ * entry is a substring of a line that is expected *for a stated reason* — add one only with
+ * that reason, in a comment here.
+ */
+const EXPECTED_FAILURE_LINES = [];
+
 const main = async () => {
+  // MICA-488: the server catches and logs some of its own failures — `[mica] the notification
+  // prune failed: …` and its kind — and moves on, so a run passed with the prune erroring on
+  // every start. Tee the console (the harness prints through it too), and fail on any failure
+  // line that is not allowlisted, before this run can be called a pass.
+  const logged = [];
+  const sinks = { log: console.log, warn: console.warn, error: console.error };
+  for (const level of Object.keys(sinks)) {
+    console[level] = (...args) => {
+      logged.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(' '));
+      sinks[level](...args);
+    };
+  }
   let db;
   try {
     db = await openDatabase(CONTAINER_LABEL);
@@ -3042,8 +3067,18 @@ const main = async () => {
           'returned early — treat this as a failure, not a pass.'
       );
     }
+
+    const unexpected = unexpectedFailureLines(logged, EXPECTED_FAILURE_LINES);
+    if (unexpected.length > 0) {
+      throw new Error(
+        `the shipped server logged ${unexpected.length} failure line(s), and a logged ` +
+          `server-side failure is a failed run:\n${unexpected.map((l) => `  ${l}`).join('\n')}\n` +
+          'Fix the failure, or allowlist the line in EXPECTED_FAILURE_LINES with its reason.'
+      );
+    }
     console.log(`\nAll ${checksRun} checks passed${db.external ? '' : ` against ${IMAGE}`}.`);
   } finally {
+    for (const level of Object.keys(sinks)) console[level] = sinks[level];
     if (db) await db.close();
   }
 };

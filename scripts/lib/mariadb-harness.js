@@ -99,6 +99,39 @@ const connectWhenReady = async (port) => {
 };
 
 /**
+ * MariaDB 11's default `sql_mode`, verified against the image this harness runs (11.8.9):
+ * `STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION`.
+ *
+ * oxmysql sets no `sql_mode` of its own — nothing in its `src/` or `dist/` mentions it — so a
+ * real server's session inherits the server's global default, and on MariaDB that default is
+ * strict. A harness running lax hides errors a real server throws: MICA-488's `pruneStale`
+ * bound an ISO string to a `timestamp`, which strict MariaDB answers with ERROR 1292, while a
+ * session running `sql_mode=''` let the same statement warn and carry on.
+ */
+export const STRICT_SQL_MODE =
+  'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION';
+
+const STRICT_FLAG = /(^|,)STRICT_(TRANS|ALL)_TABLES(,|$)/;
+
+/**
+ * Puts `connection`'s session in MariaDB's default strict mode (MICA-488), and says which it
+ * did. A session already strict — any `STRICT_*_TABLES`, a server's own mode possibly wider
+ * than the default — is left alone. A session that genuinely needs a lax mode may still set
+ * one, but it must name that reason and restore the mode it found when it is done.
+ */
+export const ensureStrictSqlMode = async (connection, label = 'session') => {
+  const [rows] = await connection.query('SELECT @@SESSION.sql_mode AS mode');
+  const mode = String(rows?.[0]?.mode ?? '');
+  if (STRICT_FLAG.test(mode)) {
+    console.log(`    ${label}: sql_mode is already strict (${mode})`);
+    return mode;
+  }
+  await connection.query('SET SESSION sql_mode = ?', [STRICT_SQL_MODE]);
+  console.log(`    ${label}: sql_mode was '${mode || 'empty'}' — set to MariaDB's strict default`);
+  return STRICT_SQL_MODE;
+};
+
+/**
  * A database to run against, and an admin connection to it with `multipleStatements` on — for
  * importing a schema file, never for the code under test.
  *
@@ -123,6 +156,10 @@ export const openDatabase = async (label) => {
     const config = { host, port: Number(port), user, password };
     const connection = await mysql.createConnection({ ...config, multipleStatements: true });
     console.log(`    connected to ${host}:${port}`);
+    // MICA-488: a provided database is not this harness's container — its global default is
+    // nobody's promise. The admin connection gets the strict mode anyway; every session the
+    // code under test runs on gets it from its own harness.
+    await ensureStrictSqlMode(connection, 'admin connection');
     return {
       connection,
       config,
@@ -143,6 +180,7 @@ export const openDatabase = async (label) => {
     throw error;
   }
   const { connection, config } = ready;
+  await ensureStrictSqlMode(connection, 'admin connection');
   return {
     connection,
     config,
