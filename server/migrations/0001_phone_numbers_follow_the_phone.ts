@@ -60,7 +60,10 @@ const rowCount = async (): Promise<number> =>
  * MySQL-compatibility shorthand that older builds lack, and the long form is what
  * `qbFindOfflineByPhone` already uses. `JSON_VALID` first: a `charinfo` that is not JSON — a
  * hand-edited row, a corrupted one — makes `JSON_EXTRACT` warn in some builds and error in
- * others, and a migration must not be the thing that finds out which. `'null'` is what
+ * others, and a migration must not be the thing that finds out which. The guard is inside the
+ * extract (`IF(JSON_VALID(...), ..., NULL)`) as well as in the `WHERE`, because the optimizer
+ * merges this derived table and may evaluate the select list before the filter: the `WHERE`
+ * alone still let MariaDB 11 raise warning 4038 on a `'{not json'` row. `'null'` is what
  * `JSON_UNQUOTE` renders a JSON null as. The length cap matches the column, because a value
  * the column cannot hold would truncate on a non-strict server rather than fail.
  *
@@ -78,7 +81,9 @@ const rowCount = async (): Promise<number> =>
 const CHARINFO_NUMBERS = `
   SELECT \`citizenid\`, \`phone\` FROM (
     SELECT \`citizenid\`,
-           JSON_UNQUOTE(JSON_EXTRACT(\`${CHARINFO}\`, '$.phone')) AS \`phone\`
+           JSON_UNQUOTE(
+             JSON_EXTRACT(IF(JSON_VALID(\`${CHARINFO}\`), \`${CHARINFO}\`, NULL), '$.phone')
+           ) AS \`phone\`
       FROM \`${PLAYERS}\`
      WHERE JSON_VALID(\`${CHARINFO}\`)
   ) c
@@ -89,6 +94,62 @@ const CHARINFO_NUMBERS = `
     AND NOT EXISTS (
       SELECT 1 FROM \`${TABLE}\` n WHERE n.\`citizenid\` = c.\`citizenid\`
     )`;
+
+/**
+ * The collation `number_unique` compares in, read off the live column: a `COLLATE` clause the
+ * seed's dedupe can use, or `''` when the answer is not a plain collation name, which falls
+ * back to comparing as `JSON_UNQUOTE` returns, `utf8mb4_bin`. The charset is the name's first
+ * word, which is how MariaDB and MySQL name every collation.
+ */
+const numberCollation = async (): Promise<string> => {
+  const name = await Database.scalar<string>(
+    `SELECT COLLATION_NAME FROM information_schema.COLUMNS
+      WHERE table_schema = DATABASE() AND table_name = ? AND column_name = 'number'`,
+    [TABLE]
+  );
+  return typeof name === 'string' && /^\w+$/.test(name) ? name : '';
+};
+
+/**
+ * What the seed inserts: `CHARINFO_NUMBERS` with the rows `number_unique` would refuse taken
+ * out first, so the insert raises no 1062 for a strict server or a warning gate to trip on.
+ *
+ * It lands exactly the rows `INSERT IGNORE` over `CHARINFO_NUMBERS` alone used to. That
+ * inserted in `players`' primary-key order, `citizenid`, and skipped a row whose number an
+ * existing row or an earlier character already held. So: a number already in the table seeds
+ * nobody, and of the characters sharing one, the lowest `citizenid` gets it, with the number
+ * exactly as their own `charinfo` spells it. Both compare as `number_unique` does: `n.number =
+ * e.phone` because `JSON_UNQUOTE`'s result is coercible and the column's collation wins, the
+ * pair by the collation read off the column, so `'555-TAXI'` and `'555-taxi'` are one number.
+ * `IGNORE` stays as the backstop for a comparison this still gets wrong.
+ *
+ * Linear, and nothing past MySQL 5.7 / MariaDB 10.2: no window function, no `WITH`. The
+ * candidates are derived once and grouped by number, keeping `MIN(citizenid)` and nothing
+ * else (`ONLY_FULL_GROUP_BY`); that citizen's own spelling is read back off `players` by its
+ * primary key. Never a subquery per row: that re-parsed every character for every character,
+ * 54 s at 5,000 players against the 0.27 s this replaced, holding `players` the whole time.
+ *
+ * `eligible` is still counted from `CHARINFO_NUMBERS`, so the skipped count printed below is
+ * the one it always was.
+ */
+const seedNumbers = (collation: string): string => {
+  const as = (column: string) =>
+    collation === ''
+      ? column
+      : `CONVERT(${column} USING ${collation.split('_')[0]}) COLLATE ${collation}`;
+  return `
+  SELECT p.\`citizenid\`,
+         JSON_UNQUOTE(
+           JSON_EXTRACT(IF(JSON_VALID(p.\`${CHARINFO}\`), p.\`${CHARINFO}\`, NULL), '$.phone')
+         ) AS \`phone\`
+    FROM (
+      SELECT MIN(e.\`citizenid\`) AS \`citizenid\`
+        FROM (${CHARINFO_NUMBERS}) e
+       WHERE NOT EXISTS (SELECT 1 FROM \`${TABLE}\` n WHERE n.\`number\` = e.\`phone\`)
+       GROUP BY ${as('e.`phone`')}
+    ) g
+    JOIN \`${PLAYERS}\` p ON p.\`citizenid\` = g.\`citizenid\``;
+};
 
 /**
  * MICA-284: a phone number belongs to the phone. This is the schema half of that, and the
@@ -108,7 +169,7 @@ const CHARINFO_NUMBERS = `
  *    row means "this citizen's number, not yet attached to a phone", and the first phone
  *    they use takes it. This runs **while `citizenid_unique` still stands**, so a character
  *    who somehow already has a row (a server that ran standalone before installing qb) keeps
- *    it, and `INSERT IGNORE` reads both keys as "skip" rather than as failure. Two
+ *    it, and the seed reads both keys as "skip" rather than as failure. Two
  *    characters sharing a `charinfo.phone` — which qb does not prevent — leave one of them
  *    without a row; they are issued a fresh number the first time they connect, it is written
  *    back into `charinfo`, and the count is printed here so the operator knows how many.
@@ -156,12 +217,13 @@ export const migration: Migration = {
     }
 
     if (await hasColumn(PLAYERS, CHARINFO)) {
+      const collation = await numberCollation();
       const before = await rowCount();
       const eligible = Number(
         await Database.scalar<number>(`SELECT COUNT(*) FROM (${CHARINFO_NUMBERS}) n`, [])
       );
       await Database.query(
-        `INSERT IGNORE INTO \`${TABLE}\` (\`citizenid\`, \`number\`) ${CHARINFO_NUMBERS}`,
+        `INSERT IGNORE INTO \`${TABLE}\` (\`citizenid\`, \`number\`) ${seedNumbers(collation)}`,
         []
       );
       const seeded = (await rowCount()) - before;

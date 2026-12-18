@@ -8,7 +8,8 @@ import { fileURLToPath } from 'url';
 import esbuild from 'esbuild';
 import { createRuntime } from './lib/fivem-server-runtime.js';
 import { IMAGE, ensureStrictSqlMode, openDatabase, step } from './lib/mariadb-harness.js';
-import { unexpectedFailureLines } from './lib/log-gate.js';
+import { errorLevelLine, unexpectedFailureLines } from './lib/log-gate.js';
+import { assertNoRecordedWarningFailures, recordedWarningFailures } from './lib/warning-gate.js';
 import { connectAsOxmysql, createOxmysql } from './lib/oxmysql-shim.js';
 import { runAccessMatrix } from './lib/access-matrix.js';
 
@@ -3034,12 +3035,17 @@ const runShape = async (db, kind) => {
 };
 
 /**
- * `[mica] … failed` lines a run may contain (MICA-488). Empty, deliberately: a failure line
- * the shipped server logs means something broke and moved on, and this suite fails on it. An
- * entry is a substring of a line that is expected *for a stated reason* — add one only with
- * that reason, in a comment here.
+ * Failure lines a run may contain (MICA-488; every `console.error` and every failure-worded
+ * tagged line since MICA-491, `log-gate.js`). A failure line the shipped server logs means
+ * something broke and moved on, and this suite fails on it. An entry is a substring of a line
+ * that is expected *for a stated reason* — add one only with that reason, in a comment here.
  */
-const EXPECTED_FAILURE_LINES = [];
+const EXPECTED_FAILURE_LINES = [
+  // Standalone's source 3 connects with no identifiers on purpose ("three players connect, and
+  // one nobody can name"), and `FrameworkBridge` refuses to name it at error level each time
+  // a handler asks. The refusal is the behaviour under test; the access checks pin it.
+  'standalone returned a player for source 3 with no usable citizenid'
+];
 
 const main = async () => {
   // MICA-488: the server catches and logs some of its own failures — `[mica] the notification
@@ -3050,7 +3056,10 @@ const main = async () => {
   const sinks = { log: console.log, warn: console.warn, error: console.error };
   for (const level of Object.keys(sinks)) {
     console[level] = (...args) => {
-      logged.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(' '));
+      const text = args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ');
+      // MICA-491: tagged as FXServer prints a `console.error`, so the log gate fails on its level
+      // whatever its wording — the half of the gate that cannot miss a phrasing.
+      logged.push(level === 'error' ? errorLevelLine(text) : text);
       sinks[level](...args);
     };
   }
@@ -3076,6 +3085,12 @@ const main = async () => {
           'Fix the failure, or allowlist the line in EXPECTED_FAILURE_LINES with its reason.'
       );
     }
+    // MICA-491: a MariaDB warning fails the run even when the server swallowed the shim's throw.
+    // The log gate above catches the `Error in <event>` line `ServiceEndpoint` prints for it, by
+    // its level, but not a path that swallows it silently or logs below error level, and an
+    // access-matrix case expecting a refusal would read the generic answer as a correct denial.
+    // The gate's own record covers all of them.
+    assertNoRecordedWarningFailures();
     console.log(`\nAll ${checksRun} checks passed${db.external ? '' : ` against ${IMAGE}`}.`);
   } finally {
     for (const level of Object.keys(sinks)) console[level] = sinks[level];
@@ -3085,6 +3100,13 @@ const main = async () => {
 
 main().catch((error) => {
   console.error(`\nendpoints harness FAILED: ${error.stack ?? error.message}`);
+  // MICA-491: a check that failed because the server swallowed a gate failure says only what it
+  // expected; name the warnings here, at exit.
+  const raised = recordedWarningFailures();
+  if (raised.length > 0) {
+    console.error(`\nThe warning gate raised ${raised.length} failure(s) during the run:`);
+    for (const failure of raised) console.error(`  - ${failure.message.replace(/\n/g, '\n    ')}`);
+  }
   console.error('\nNothing here is a pass. Fix the failure or the environment and re-run.');
   process.exit(1);
 });

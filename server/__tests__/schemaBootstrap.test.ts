@@ -79,7 +79,7 @@ const fakeQuery = async (sql: string): Promise<unknown> => {
     db.tables.add(table);
     return { affectedRows: 0 };
   }
-  if (sql.startsWith(`INSERT IGNORE INTO \`${SCHEMA_MIGRATIONS_TABLE}\``)) {
+  if (sql.startsWith(`INSERT INTO \`${SCHEMA_MIGRATIONS_TABLE}\``)) {
     db.statements.push(sql);
     if (db.failOn?.table === 'seed') throw oxmysqlError(sql, db.failOn.message);
     db.seed = sql;

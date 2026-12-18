@@ -783,9 +783,12 @@ export const contentEncryptionEnabled = async (): Promise<boolean> => {
 const recordEnabled = async (): Promise<void> => {
   if (enabled === true) return;
   try {
-    await Database.query(`INSERT IGNORE INTO \`${LEDGER}\` (\`id\`) VALUES (?)`, [
-      CONTENT_CIPHER_MARKER_ID
-    ]);
+    // Not `INSERT IGNORE`: the marker is usually there already, and IGNORE answers that with
+    // warning 1062 and would swallow a data warning with it (MICA-491).
+    await Database.query(
+      `INSERT INTO \`${LEDGER}\` (\`id\`) VALUES (?) ON DUPLICATE KEY UPDATE \`id\` = \`id\``,
+      [CONTENT_CIPHER_MARKER_ID]
+    );
   } catch (error) {
     sayOnce(
       'marker',

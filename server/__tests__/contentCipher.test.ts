@@ -124,7 +124,7 @@ beforeEach(() => {
       return [{ chars: ledger.width, bytes: ledger.width * 4 }];
     }
     if (sql.startsWith('SELECT COUNT(*)')) return [{ n: ledger.marker ? 1 : 0 }];
-    if (sql.startsWith('INSERT IGNORE')) {
+    if (sql.startsWith('INSERT INTO `mica_schema_migrations`')) {
       if (ledger.failWrite) throw new Error("Table 'mica_schema_migrations' doesn't exist");
       inserts.push(params);
       ledger.marker = true;
@@ -253,6 +253,16 @@ describe('seal and open with a key', () => {
     await sealContent(message(), 'one');
     await sealContent(message(), 'two');
     expect(inserts).toEqual([[CONTENT_CIPHER_MARKER_ID]]);
+  });
+
+  it('records the marker idempotently, without INSERT IGNORE and its warning 1062 (MICA-491)', async () => {
+    await sealContent(message(), 'one');
+    const writes = dbMock.query.mock.calls
+      .map((call: unknown[]) => String(call[0]))
+      .filter((sql: string) => sql.startsWith('INSERT'));
+    expect(writes).toEqual([
+      'INSERT INTO `mica_schema_migrations` (`id`) VALUES (?) ON DUPLICATE KEY UPDATE `id` = `id`'
+    ]);
   });
 
   it('refuses to seal when the marker cannot be recorded', async () => {

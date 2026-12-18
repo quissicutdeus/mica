@@ -22,7 +22,7 @@ vi.mock('../lib/Database', () => ({ Database: dbMock }));
 
 import { recordedImageHosts, rememberImageHost, resetMediaHostForTests } from '../lib/mediaHost';
 
-const LEDGER_WRITE = 'INSERT IGNORE INTO `mica_schema_migrations`';
+const LEDGER_WRITE = 'INSERT INTO `mica_schema_migrations`';
 
 const ledgerWrites = (): unknown[][] =>
   dbMock.query.mock.calls.filter((call: unknown[]) => String(call[0]).startsWith(LEDGER_WRITE));
@@ -37,6 +37,18 @@ beforeEach(() => {
 
 afterEach(() => {
   warn.mockRestore();
+});
+
+describe('rememberImageHost writing the ledger', () => {
+  it('writes idempotently, without INSERT IGNORE and its warning 1062 (MICA-491)', async () => {
+    dbMock.query.mockResolvedValue({ affectedRows: 1 });
+
+    await rememberImageHost('img.example.test');
+
+    expect(ledgerWrites().map((call) => call[0])).toEqual([
+      'INSERT INTO `mica_schema_migrations` (`id`) VALUES (?) ON DUPLICATE KEY UPDATE `id` = `id`'
+    ]);
+  });
 });
 
 describe('rememberImageHost when the ledger write fails', () => {

@@ -9,6 +9,11 @@ import { fileURLToPath } from 'url';
 import esbuild from 'esbuild';
 import mysql from 'mysql2/promise';
 import { ensureStrictSqlMode } from './lib/mariadb-harness.js';
+import {
+  assertNoRecordedWarningFailures,
+  assertNoWarnings,
+  recordedWarningFailures
+} from './lib/warning-gate.js';
 
 /**
  * Run the versioned migrations against a real MariaDB, in a throwaway container.
@@ -208,28 +213,53 @@ const connectWhenReady = async (port) => {
  * faithful shape — the same reasoning as the stub in `scripts/generate-sql.js`.
  */
 const installOxmysql = (connection) => {
+  // Every statement below runs through `assertNoWarnings` (MICA-491): a warning is the same
+  // class of silent data loss that let MICA-488 ship, so it fails the run here rather than
+  // passing through. The deliberate `SET SESSION sql_mode = ''` legacy replay in
+  // `runHeldBeforeApply` writes through `connection.query` directly and is never wrapped —
+  // that is the scenario, not a warning this gate is meant to catch.
+  // One call at a time (MICA-491 review): the diagnostics area belongs to the connection's last
+  // statement, so a second call landing between this one's statement and its `SHOW WARNINGS`
+  // would hand the gate the wrong statement's warnings, or clear them. `test-schema.js`'s shim
+  // queues the same way.
+  let tail = Promise.resolve();
+  const serial = (work) => {
+    const run = tail.then(work, work);
+    tail = run.catch(() => {});
+    return run;
+  };
   const oxmysql = {
-    query_async: async (sql, params = []) => {
-      const [rows] = await connection.query(sql, params);
-      return rows;
-    },
-    insert_async: async (sql, params = []) => {
-      const [result] = await connection.query(sql, params);
-      return result.insertId;
-    },
-    update_async: async (sql, params = []) => {
-      const [result] = await connection.query(sql, params);
-      return result.affectedRows;
-    },
-    scalar_async: async (sql, params = []) => {
-      const [rows] = await connection.query(sql, params);
-      if (!Array.isArray(rows) || rows.length === 0) return null;
-      return Object.values(rows[0])[0];
-    },
-    single_async: async (sql, params = []) => {
-      const [rows] = await connection.query(sql, params);
-      return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
-    }
+    query_async: (sql, params = []) =>
+      serial(async () => {
+        const [rows] = await connection.query(sql, params);
+        await assertNoWarnings(connection, rows, sql);
+        return rows;
+      }),
+    insert_async: (sql, params = []) =>
+      serial(async () => {
+        const [result] = await connection.query(sql, params);
+        await assertNoWarnings(connection, result, sql);
+        return result.insertId;
+      }),
+    update_async: (sql, params = []) =>
+      serial(async () => {
+        const [result] = await connection.query(sql, params);
+        await assertNoWarnings(connection, result, sql);
+        return result.affectedRows;
+      }),
+    scalar_async: (sql, params = []) =>
+      serial(async () => {
+        const [rows] = await connection.query(sql, params);
+        await assertNoWarnings(connection, rows, sql);
+        if (!Array.isArray(rows) || rows.length === 0) return null;
+        return Object.values(rows[0])[0];
+      }),
+    single_async: (sql, params = []) =>
+      serial(async () => {
+        const [rows] = await connection.query(sql, params);
+        await assertNoWarnings(connection, rows, sql);
+        return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+      })
   };
 
   const exportsFn = function () {};
@@ -928,12 +958,22 @@ const regressNumbersTable = async (connection) => {
  * carrying a different number than `charinfo` says, and it has to win. The pair sharing a
  * number is the one case where somebody's number *does* change, and the migration prints how
  * many.
+ *
+ * The case pair and the trailing-space pair are the same collision under `number_unique`'s
+ * collation (`utf8mb4_unicode_ci`, PAD SPACE), not byte for byte, so the seed's collation dedupe
+ * is executed rather than read (MICA-491 review). In each, the lower `citizenid` is the one
+ * spelled differently, so the winner is told apart by who got it *and* how it is spelled: their
+ * own `charinfo`, never the other's.
  */
 const QB_CHARACTERS = [
   ['CIT_A', { firstname: 'Ada', lastname: 'Lovelace', phone: '5550001' }],
   ['CIT_B', { firstname: 'Bob', lastname: 'Test', phone: '5550002' }],
   ['CIT_DUP1', { phone: '5550009' }],
   ['CIT_DUP2', { phone: '5550009' }],
+  ['CIT_CASE1', { phone: '555-taxi' }],
+  ['CIT_CASE2', { phone: '555-TAXI' }],
+  ['CIT_PAD1', { phone: '5550077 ' }],
+  ['CIT_PAD2', { phone: '5550077' }],
   ['CIT_NONE', { firstname: 'No', lastname: 'Phone' }],
   ['CIT_NULL', { phone: null }],
   ['CIT_EMPTY', { phone: '' }],
@@ -962,10 +1002,11 @@ const rejects = async (run) => {
 /**
  * MICA-284's migration, executed rather than read.
  *
- * The unit suite asserts the statements as text and cannot tell you whether MariaDB accepts
- * `INSERT IGNORE ... SELECT ... NOT EXISTS` over a JSON column, whether the seed really skips
- * what it says it skips, or whether the column the migration adds is the column the
- * declaration describes. The last is the one worth a container: a fresh install and an
+ * The unit suite asserts the statements as text and cannot tell you whether MariaDB accepts the
+ * seed's `INSERT ... SELECT` over a JSON column, guarded by `JSON_VALID` and deduplicated against
+ * `number_unique` before it inserts (`IGNORE` is kept only as a backstop, so a duplicate number
+ * raises no 1062 for the warning gate, MICA-491), whether the seed really skips what it says it
+ * skips, or whether the column the migration adds is the column the declaration describes. The last is the one worth a container: a fresh install and an
  * upgraded one must end up identical, and the additive planner is what judges that.
  */
 const runNumberMigration = async ({ connection, schemaFile, hasPlayers, server }) => {
@@ -1066,7 +1107,17 @@ const runNumberMigration = async ({ connection, schemaFile, hasPlayers, server }
       Object.keys(numbers)
         .filter((c) => !c.startsWith('CIT_DUP'))
         .sort(),
-      ['CIT_A', 'CIT_B', 'CIT_HAS', 'CIT_NUM']
+      ['CIT_A', 'CIT_B', 'CIT_CASE1', 'CIT_HAS', 'CIT_NUM', 'CIT_PAD1']
+    );
+    check(
+      `${label}: of two numbers that differ only in case, the lower citizenid gets it, as spelled`,
+      [numbers.CIT_CASE1, numbers.CIT_CASE2 ?? null],
+      ['555-taxi', null]
+    );
+    check(
+      `${label}: of two that differ only by a trailing space, the lower citizenid, as spelled`,
+      [numbers.CIT_PAD1, numbers.CIT_PAD2 ?? null],
+      ['5550077 ', null]
     );
     check(`${label}: a string number is seeded as-is`, numbers.CIT_A, '5550001');
     check(`${label}: a JSON number is seeded as text`, numbers.CIT_NUM, '5550004');
@@ -5075,6 +5126,9 @@ const main = async () => {
       );
     }
 
+    // MICA-491: a warning the server caught and degraded on still fails the run.
+    assertNoRecordedWarningFailures();
+
     if (EXTERNAL_DB) {
       console.log(`\nAll ${checksRun} checks passed.`);
     } else {
@@ -5088,6 +5142,14 @@ const main = async () => {
 
 main().catch((error) => {
   console.error(`\nmigration harness FAILED: ${error.message}`);
+  // MICA-491: a check that fails because the server swallowed a gate failure (a migration
+  // rolled back, a marker not recorded) says only what it expected. Name the warnings here, at
+  // exit, never mid-run: a line printed then would land in the server lines a check captures.
+  const raised = recordedWarningFailures();
+  if (raised.length > 0) {
+    console.error(`\nThe warning gate raised ${raised.length} failure(s) during the run:`);
+    for (const failure of raised) console.error(`  - ${failure.message.replace(/\n/g, '\n    ')}`);
+  }
   console.error('\nNothing here is a pass. Fix the failure or the environment and re-run.');
   process.exit(1);
 });

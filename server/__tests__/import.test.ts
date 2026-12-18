@@ -394,7 +394,7 @@ const dbMock = vi.hoisted(() => {
     }
 
     // MICA-165: the content cipher records that this database holds ciphertext.
-    if (sql.startsWith('INSERT IGNORE INTO `mica_schema_migrations`')) return {};
+    if (sql.startsWith('INSERT INTO `mica_schema_migrations`')) return {};
 
     throw new Error(`import.test: no stand-in answer for: ${sql}`);
   };

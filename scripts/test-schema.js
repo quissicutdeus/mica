@@ -10,6 +10,13 @@ import { fileURLToPath } from 'url';
 import esbuild from 'esbuild';
 import mysql from 'mysql2/promise';
 import { IMAGE, openDatabase, step } from './lib/mariadb-harness.js';
+import {
+  assertNoRecordedWarningFailures,
+  assertNoWarnings,
+  MariaDbWarningError,
+  recordedWarningFailures,
+  MultiStatementResultError
+} from './lib/warning-gate.js';
 
 /**
  * Exercise the real repository code paths against both schema shapes (qb and ESX).
@@ -215,11 +222,13 @@ const installOxmysql = (connection) => {
           pagedThreadStatement = { sql, params };
         }
         const [rows] = await connection.query(sql, params);
+        await assertNoWarnings(connection, rows, sql);
         return rows;
       }),
     insert_async: (sql, params = []) =>
       serial(async () => {
         const [result] = await connection.query(sql, params);
+        await assertNoWarnings(connection, result, sql);
         return result.insertId;
       }),
     update_async: (sql, params = []) =>
@@ -230,29 +239,39 @@ const installOxmysql = (connection) => {
           await hook.run(connection);
         }
         const [result] = await connection.query(sql, params);
+        await assertNoWarnings(connection, result, sql);
         return result.affectedRows;
       }),
     scalar_async: (sql, params = []) =>
       serial(async () => {
         const [rows] = await connection.query(sql, params);
+        await assertNoWarnings(connection, rows, sql);
         if (!Array.isArray(rows) || rows.length === 0) return null;
         return Object.values(rows[0])[0];
       }),
     single_async: (sql, params = []) =>
       serial(async () => {
         const [rows] = await connection.query(sql, params);
+        await assertNoWarnings(connection, rows, sql);
         return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
       }),
     transaction_async: (queries) =>
       serial(async () => {
         await connection.query('START TRANSACTION');
         try {
-          for (const { query, values } of queries) await connection.query(query, values ?? []);
+          for (const { query, values } of queries) {
+            const [result] = await connection.query(query, values ?? []);
+            await assertNoWarnings(connection, result, query);
+          }
           await connection.query('COMMIT');
           transactionsCommitted += 1;
           return true;
         } catch (error) {
           await connection.query('ROLLBACK');
+          // A warning fails the run rather than reading as a transaction oxmysql answers `false`.
+          if (error instanceof MariaDbWarningError || error instanceof MultiStatementResultError) {
+            throw error;
+          }
           console.log(`    transaction rolled back: ${error.message}`);
           return false;
         }
@@ -4311,17 +4330,32 @@ const runContentCipherVariant = async ({ connection, schemaFile, hasPlayers, mod
  * `sent` collects every statement, so a variant can say what was and was not run.
  */
 const installBootstrapOxmysql = (connection, sent) => {
-  const run = async (sql, params = []) => {
+  // One call at a time (MICA-491 review), as `installOxmysql` above: a call landing between
+  // another's statement and its `SHOW WARNINGS` would read, or clear, the wrong diagnostics.
+  let tail = Promise.resolve();
+  const serial = (work) => {
+    const next = tail.then(work, work);
+    tail = next.catch(() => {});
+    return next;
+  };
+  const run = (sql, params = []) => serial(() => runOne(sql, params));
+  const runOne = async (sql, params) => {
     sent.push(sql);
+    let rows;
     try {
-      const [rows] = await connection.query(sql, params);
-      return rows;
+      [rows] = await connection.query(sql, params);
     } catch (error) {
       // `cause` is not what the bootstrap reads: oxmysql carries no errno across, only text.
       throw new Error(`mica was unable to execute a query!\nQuery: ${sql}\n[]\n${error.message}`, {
         cause: error
       });
     }
+    // Outside the recast above on purpose, as in `oxmysql-shim.js`: a warning is not a failed
+    // query, and recasting it would hand the bootstrap a failure text to classify. Its own
+    // `SHOW WARNINGS` goes to the connection, never through `run`, so `sent` stays what the
+    // bootstrap sent (MICA-491).
+    await assertNoWarnings(connection, rows, sql);
+    return rows;
   };
   const oxmysql = {
     query_async: run,
@@ -4953,6 +4987,9 @@ const main = async () => {
       );
     }
 
+    // MICA-491: a warning the server caught and degraded on still fails the run.
+    assertNoRecordedWarningFailures();
+
     if (database.external) {
       console.log(`\nAll ${checksRun} checks passed.`);
     } else {
@@ -4965,6 +5002,14 @@ const main = async () => {
 
 main().catch((error) => {
   console.error(`\nschema harness FAILED: ${error.message}`);
+  // MICA-491: a check that fails because the server swallowed a gate failure (a migration
+  // rolled back, a marker not recorded) says only what it expected. Name the warnings here, at
+  // exit, never mid-run: a line printed then would land in the server lines a check captures.
+  const raised = recordedWarningFailures();
+  if (raised.length > 0) {
+    console.error(`\nThe warning gate raised ${raised.length} failure(s) during the run:`);
+    for (const failure of raised) console.error(`  - ${failure.message.replace(/\n/g, '\n    ')}`);
+  }
   console.error('\nNothing here is a pass. Fix the failure or the environment and re-run.');
   process.exit(1);
 });

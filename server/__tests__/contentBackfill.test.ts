@@ -39,7 +39,7 @@ const dbMock = vi.hoisted(() => {
     if (sql.startsWith('SELECT COUNT(*) AS `n` FROM `mica_schema_migrations`')) {
       return [{ n: store.marker ? 1 : 0 }];
     }
-    if (sql.startsWith('INSERT IGNORE INTO `mica_schema_migrations`')) {
+    if (sql.startsWith('INSERT INTO `mica_schema_migrations`')) {
       store.marker = true;
       return { affectedRows: 1 };
     }

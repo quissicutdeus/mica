@@ -273,9 +273,12 @@ export const rememberImageHost = async (host: string | null): Promise<void> => {
   }
   persisting.add(host);
   try {
-    await Database.query(`INSERT IGNORE INTO \`${SCHEMA_MIGRATIONS_TABLE}\` (\`id\`) VALUES (?)`, [
-      id
-    ]);
+    // Not `INSERT IGNORE`, which answers an id already recorded with warning 1062 (MICA-491).
+    await Database.query(
+      `INSERT INTO \`${SCHEMA_MIGRATIONS_TABLE}\` (\`id\`) VALUES (?) ` +
+        'ON DUPLICATE KEY UPDATE `id` = `id`',
+      [id]
+    );
     persisted.add(host);
   } catch (error) {
     warnOnce(

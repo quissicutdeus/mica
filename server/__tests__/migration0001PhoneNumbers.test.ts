@@ -31,6 +31,7 @@ const live = (present: Record<string, boolean>) => {
     if (/information_schema\.TABLES/.test(sql)) {
       return present[String(params[0])] === false ? 0 : 1;
     }
+    if (/COLLATION_NAME/.test(sql)) return 'utf8mb4_unicode_ci';
     if (/information_schema\.COLUMNS/.test(sql)) {
       const [table, column] = params as string[];
       return present[`${table}.${column}`] ? 1 : 0;
@@ -95,14 +96,65 @@ describe('0001_phone_numbers_follow_the_phone', () => {
 
     return migration.up().then(() => {
       const seed = ran().find((sql) => sql.startsWith('INSERT IGNORE'))!;
-      expect(seed).toContain("JSON_UNQUOTE(JSON_EXTRACT(`charinfo`, '$.phone'))");
-      expect(seed).toContain('JSON_VALID(`charinfo`)');
+      // The guard sits inside the extract too: a merged derived table can evaluate the select
+      // list before the WHERE, and the WHERE alone let MariaDB raise warning 4038 (MICA-491).
+      expect(seed).toMatch(
+        /JSON_UNQUOTE\(\s*JSON_EXTRACT\(IF\(JSON_VALID\(`charinfo`\), `charinfo`, NULL\), '\$\.phone'\)\s*\)/
+      );
+      expect(seed).toContain('WHERE JSON_VALID(`charinfo`)');
       expect(seed).toContain("`phone` <> ''");
       expect(seed).toContain("`phone` <> 'null'");
       expect(seed).toContain('CHAR_LENGTH(`phone`) <= 16');
       expect(seed).toContain('FROM `players`');
       // A character who already has a row keeps it, so a retry after the drop adds nothing.
-      expect(seed).toContain('NOT EXISTS');
+      expect(seed).toMatch(
+        /NOT EXISTS \(\s*SELECT 1 FROM `mica_phone_numbers` n WHERE n\.`citizenid` = c\.`citizenid`/
+      );
+    });
+  });
+
+  it('takes out every row number_unique would refuse, so the seed raises no 1062 (MICA-491)', () => {
+    live({ 'players.charinfo': true });
+
+    return migration.up().then(() => {
+      const seed = ran().find((sql) => sql.startsWith('INSERT IGNORE'))!;
+      // A number an existing row holds seeds nobody, compared in the column's collation.
+      expect(seed).toContain(
+        'NOT EXISTS (SELECT 1 FROM `mica_phone_numbers` n WHERE n.`number` = e.`phone`)'
+      );
+      // Of the characters sharing a number, the lowest citizenid: who IGNORE kept, in
+      // players' primary-key order. Compared in the number column's own collation, read off
+      // it, so numbers differing only in case are one number, as number_unique says.
+      expect(dbMock.scalar).toHaveBeenCalledWith(
+        expect.stringMatching(/SELECT COLLATION_NAME FROM information_schema\.COLUMNS/),
+        ['mica_phone_numbers']
+      );
+      // No window function and no WITH: 0001 still runs on MySQL 5.7.
+      expect(seed).not.toMatch(/\bOVER\s*\(|\bWITH\b|\bLATERAL\b/);
+      expect(seed).toContain('SELECT MIN(e.`citizenid`) AS `citizenid` FROM (');
+      expect(seed).toContain(
+        'GROUP BY CONVERT(e.`phone` USING utf8mb4) COLLATE utf8mb4_unicode_ci ) g ' +
+          'JOIN `players` p ON p.`citizenid` = g.`citizenid`'
+      );
+      // charinfo is derived once, and read back once by primary key: a correlated
+      // re-derivation per row is O(players²) and would add a third.
+      expect(seed.split('FROM `players`')).toHaveLength(2);
+      expect(seed.split('JOIN `players`')).toHaveLength(2);
+    });
+  });
+
+  it('compares the pair as JSON_UNQUOTE returns when the collation is not a plain name', () => {
+    live({ 'players.charinfo': true });
+    const answer = dbMock.scalar.getMockImplementation()!;
+    dbMock.scalar.mockImplementation(async (sql: string, params: unknown[]) =>
+      /COLLATION_NAME/.test(sql) ? 'utf8mb4_bin; DROP TABLE x' : answer(sql, params)
+    );
+
+    return migration.up().then(() => {
+      const seed = ran().find((sql) => sql.startsWith('INSERT IGNORE'))!;
+      expect(seed).not.toContain('DROP TABLE');
+      expect(seed).not.toContain('COLLATE');
+      expect(seed).toContain('GROUP BY e.`phone` ) g');
     });
   });
 
@@ -151,6 +203,7 @@ describe('0001_phone_numbers_follow_the_phone', () => {
       .mockResolvedValueOnce(0) // phone_id column
       .mockResolvedValueOnce(0) // phone_id_unique
       .mockResolvedValueOnce(1) // players.charinfo
+      .mockResolvedValueOnce('utf8mb4_unicode_ci') // number's collation
       .mockResolvedValueOnce(2) // rows before
       .mockResolvedValueOnce(5) // eligible
       .mockResolvedValueOnce(6) // rows after: four seeded, one skipped

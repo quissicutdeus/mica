@@ -35,7 +35,7 @@ beforeEach(() => {
   dbMock.query.mockReset();
   dbMock.query.mockImplementation(async (sql: string) => {
     if (sql.includes('information_schema.COLUMNS')) return [{ chars: 65535, bytes: 65535 }];
-    if (sql.startsWith('INSERT IGNORE')) return { affectedRows: 1 };
+    if (sql.startsWith('INSERT INTO `mica_schema_migrations`')) return { affectedRows: 1 };
     return [{ n: 0 }];
   });
   vi.spyOn(console, 'warn').mockImplementation(() => {});

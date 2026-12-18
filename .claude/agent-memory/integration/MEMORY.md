@@ -11,3 +11,4 @@ server traps these harnesses judge; read it too.
 - [A test-schema variant is one long scope](test-schema-variants-are-one-scope.md)
 - [A whole-database diff flakes on second-resolution timestamps](whole-db-diff-flakes-on-timestamps.md)
 - [The endpoint harness runs every server timer on the wall clock](harness-timers-are-wall-clock.md)
+- [Stand-in diagnostics printed to the console break captured-line checks](diagnostics-go-to-a-file-not-the-console.md)

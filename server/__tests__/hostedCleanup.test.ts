@@ -221,7 +221,7 @@ describe('recording which hosts were image hosts', () => {
     await rememberImageHost('img.example.test');
 
     const writes = dbMock.query.mock.calls.filter((call: any[]) =>
-      String(call[0]).startsWith('INSERT IGNORE INTO `mica_schema_migrations`')
+      String(call[0]).startsWith('INSERT INTO `mica_schema_migrations`')
     );
     expect(writes).toHaveLength(1);
     expect(writes[0][1]).toEqual(['mediahost:img.example.test']);

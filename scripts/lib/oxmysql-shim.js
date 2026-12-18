@@ -3,6 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import mysql from 'mysql2/promise';
+import {
+  assertNoWarnings,
+  MariaDbWarningError,
+  MultiStatementResultError
+} from './warning-gate.js';
 
 /**
  * oxmysql's `*_async` exports over one mysql2 connection, for `test-endpoints.js` (MICA-304).
@@ -24,6 +29,10 @@ import mysql from 'mysql2/promise';
  *   a query!", the query, the parameters and the driver's message last, with no `errno` and no
  *   `code` (server agent memory, `oxmysql-errors-carry-no-errno.md`).
  * - **A transaction** answers `true`, or `false` after a rollback, and never throws.
+ * - **A MariaDB warning fails the run** (MICA-491). oxmysql itself does not surface warnings, but
+ *   a warning is the same class of silent data loss that let MICA-488 ship, so every statement
+ *   this shim runs is checked against `warning-gate.js`. This is the one place the shim is
+ *   deliberately stricter than oxmysql: a warning raises here instead of passing through.
  *
  * Not faithful: oxmysql runs on a pool, so two statements can be in flight at once; this runs
  * them one after another on one connection. A race between two players' writes that only a
@@ -159,12 +168,17 @@ export const createOxmysql = (connection, { resource = 'mica' } = {}) => {
       }
       const [sql, params] = parsed;
       statements += 1;
+      let result;
       try {
-        const [result] = await connection.query(sql, params);
-        return parseResponse(type, result);
+        const [rows] = await connection.query(sql, params);
+        result = rows;
       } catch (error) {
         throw failure(sql, params, error);
       }
+      // Outside the query-error wrapper above on purpose: a warning is not a failed query, and
+      // `failure()` would recast it as "unable to execute a query!" and lose the warning codes.
+      await assertNoWarnings(connection, result, sql);
+      return parseResponse(type, result);
     });
 
   const oxmysql = {
@@ -181,12 +195,18 @@ export const createOxmysql = (connection, { resource = 'mica' } = {}) => {
           for (const entry of queries) {
             const [sql, params] = parseArguments(entry.query, entry.parameters ?? entry.values);
             statements += 1;
-            await connection.query(sql, params);
+            const [result] = await connection.query(sql, params);
+            await assertNoWarnings(connection, result, sql);
           }
           await connection.query('COMMIT');
           return true;
         } catch (error) {
           await connection.query('ROLLBACK').catch(() => {});
+          // A warning is a harness failure, not a transaction oxmysql would answer `false` for:
+          // roll back, then let it fail the run rather than swallowing it into a `false`.
+          if (error instanceof MariaDbWarningError || error instanceof MultiStatementResultError) {
+            throw error;
+          }
           console.error(`${resource} was unable to complete a transaction!\n${error.message}`);
           return false;
         }

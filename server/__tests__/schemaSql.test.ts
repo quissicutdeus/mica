@@ -7,6 +7,7 @@ import {
   freshImportProbeSql,
   SCHEMA_MIGRATIONS_TABLE,
   schemaMigrationsLedgerDdl,
+  schemaMigrationsRuntimeSeedSql,
   schemaMigrationsSeedSql
 } from '../lib/schemaSql';
 
@@ -26,6 +27,21 @@ describe('freshImportProbeSql', () => {
       'SET @mica_fresh_import = (SELECT COUNT(*) = 0 FROM information_schema.TABLES'
     );
     expect(sql).toContain("table_schema = DATABASE() AND table_name LIKE 'mica|_%' ESCAPE '|'");
+  });
+});
+
+describe('schemaMigrationsRuntimeSeedSql', () => {
+  it('returns null for an empty id list', () => {
+    expect(schemaMigrationsRuntimeSeedSql([])).toBeNull();
+  });
+
+  it('records every id idempotently, without INSERT IGNORE and its warning 1062 (MICA-491)', () => {
+    expect(schemaMigrationsRuntimeSeedSql(['0001_a', "0002_b'c"])).toBe(
+      `INSERT INTO \`${SCHEMA_MIGRATIONS_TABLE}\` (\`id\`) VALUES\n` +
+        "    ('0001_a'),\n" +
+        "    ('0002_b''c')\n" +
+        'ON DUPLICATE KEY UPDATE `id` = `id`;'
+    );
   });
 });
 

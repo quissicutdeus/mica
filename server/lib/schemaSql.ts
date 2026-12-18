@@ -456,14 +456,18 @@ export const schemaMigrationsSeedSql = (ids: readonly string[]): string | null =
  *
  * Unconditional, unlike `schemaMigrationsSeedSql`: the bootstrap runs it only after creating
  * every table itself, so the freshness question was answered in TypeScript before the first
- * `CREATE`. `INSERT IGNORE` all the same, so it can never fail on an id already present.
+ * `CREATE`. Idempotent all the same, so it can never fail on an id already present — by
+ * `ON DUPLICATE KEY UPDATE` rather than `INSERT IGNORE`, which answers a present id with
+ * warning 1062 and would swallow a data warning beside it (MICA-491). The seed above keeps
+ * `INSERT IGNORE`: it is written into `mica.sql`, and runs only on a fresh import.
  */
 export const schemaMigrationsRuntimeSeedSql = (ids: readonly string[]): string | null => {
   if (ids.length === 0) return null;
   const rows = ids.map((id) => `    ('${id.replace(/'/g, "''")}')`);
   return [
-    `INSERT IGNORE INTO \`${SCHEMA_MIGRATIONS_TABLE}\` (\`id\`) VALUES`,
-    `${rows.join(',\n')};`
+    `INSERT INTO \`${SCHEMA_MIGRATIONS_TABLE}\` (\`id\`) VALUES`,
+    `${rows.join(',\n')}`,
+    'ON DUPLICATE KEY UPDATE `id` = `id`;'
   ].join('\n');
 };
 
