@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: 2026 quissicutdeus
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Renovate's config for this repo (MICA-493). Renovate itself runs from the
+// ansible repo's renovate.yml workflow, whose own config lists this repo; this
+// file says what moves here and what does not.
+//
+// Every hold below names its reason. A hold is a statement about a broken
+// release or a tool that cannot follow yet, not a preference: when the reason
+// goes away, delete the rule, and Renovate proposes the update on its next run.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:recommended', ':disableDependencyDashboard'],
+
+  // Work lands on dev; main moves only by a fast-forward someone approves.
+  baseBranchPatterns: ['dev'],
+
+  // Branch names must pass scripts/check-branch-name.js:
+  // ^(main|dev|MICA-[0-9]+(-[a-z0-9]+)*)$ -- the ticket key, then lowercase
+  // words joined by hyphens. Renovate's own names ("renovate/vite-8.x") do
+  // not, so every branch is MICA-493 plus a slug with no dots or slashes.
+  branchPrefix: 'MICA-493-',
+  additionalBranchPrefix: '',
+  branchTopic: '{{{depNameSanitized}}}{{#if isMajor}}-major{{/if}}',
+  branchNameStrict: true,
+
+  // Commits read like the rest of git log: the key, then a lowercase subject.
+  commitMessagePrefix: 'MICA-493',
+  commitMessageAction: 'update',
+
+  // pnpm-workspace.yaml's minimumReleaseAge (MICA-199): pnpm refuses a version
+  // younger than three days, so Renovate must not propose one, and does not
+  // open the branch until the version is old enough.
+  minimumReleaseAge: '3 days',
+  internalChecksFilter: 'strict',
+
+  // pnpm 12 reads pnpm-workspace.yaml's allowBuilds and overrides, which an
+  // older pnpm would rewrite the lockfile without.
+  constraints: { pnpm: '12', node: '26' },
+
+  prConcurrentLimit: 10,
+  prHourlyLimit: 0,
+
+  packageRules: [
+    {
+      // Patch and minor updates in one PR a run, as the hand-run
+      // `pnpm update --latest` used to be: one lockfile change to review and
+      // one CI run, not forty. Majors each get their own.
+      groupName: 'all non-major',
+      groupSlug: 'all-non-major',
+      matchUpdateTypes: ['minor', 'patch']
+    },
+    {
+      // svelte-check cannot run on TypeScript 7 yet (docs/typescript-split.md),
+      // so web/, sdk/, the add-on template (which runs svelte-check too) and
+      // root's typescript-ast-parser alias stay on 6. Root's own typescript
+      // is not held.
+      matchPackageNames: ['typescript'],
+      matchFileNames: ['web/package.json', 'sdk/package.json', 'tools/addon-template/package.json'],
+      allowedVersions: '<7'
+    },
+    {
+      // Root's alias for TypeScript 6 (npm:typescript@~6.0.3), there for the
+      // same reason. matchDepNames, not matchPackageNames: an alias's package
+      // name is the real one, `typescript`, so a package-name rule never
+      // matched it and a dry run proposed 7.
+      matchDepNames: ['typescript-ast-parser'],
+      allowedVersions: '<7'
+    },
+    {
+      // Playwright 1.63.0: the E2E job's image matches it, and past it the
+      // cef-floor projects broke. The package and the image move together or
+      // not at all.
+      matchPackageNames: ['@playwright/test', 'playwright', 'mcr.microsoft.com/playwright'],
+      enabled: false
+    },
+    {
+      // jsdom 31 breaks AddOnFrame.test.ts; 30 passes.
+      matchPackageNames: ['jsdom'],
+      allowedVersions: '<31'
+    },
+    {
+      // pnpm-workspace.yaml overrides svelte-eslint-parser to 1.8.1 (MICA-402):
+      // 1.9.0 to 1.10.1 crash lint on a .svelte file without
+      // <script lang="ts">. Dropping that override is a decision for the
+      // ticket, not a lockfile refresh.
+      matchPackageNames: ['svelte-eslint-parser'],
+      enabled: false
+    },
+    {
+      // The add-on template takes the SDK and shared from this repo's own dev
+      // branch on purpose.
+      matchPackageNames: ['@mica/sdk', '@mica/shared'],
+      enabled: false
+    }
+  ]
+}
