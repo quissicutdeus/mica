@@ -67,8 +67,12 @@ services:
     # every interface on the machine, and Docker writes those rules into DNAT chains that
     # a host firewall's INPUT rules never see. That surprise belongs to a deliberate
     # deployment, not to `docker compose up` on a laptop.
+    #
+    # `-`, not `:-`: unset means 8080, but set and empty leaves the host port blank, and
+    # the daemon picks a free one. CI's Forgejo job relies on that, because the runner's
+    # host is a workstation whose own services may already hold 8080.
     ports:
-      - '127.0.0.1:${MICA_PORT:-8080}:8080'
+      - '127.0.0.1:${MICA_PORT-8080}:8080'
 
     # Moves the server's log timestamps and nothing else -- the phone's clock and every
     # message timestamp are rendered in the browser from the *viewer's* system zone. The

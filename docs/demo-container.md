@@ -41,16 +41,16 @@ quietly wrong.
 
 ## Knobs
 
-| Variable                     | Default                 | What it does                                                                  |
-| ---------------------------- | ----------------------- | ----------------------------------------------------------------------------- |
-| `MICA_PORT`                  | `8080`                  | Host port. The container always listens on 8080.                              |
-| `TZ`                         | `America/Los_Angeles`   | The **server log** timestamps, and nothing else — see below.                  |
-| `GIT_BRANCH`                 | _(Dockerfile: main)_    | Version stamp, branch half.                                                   |
-| `GIT_SHA`                    | _(Dockerfile: unknown)_ | Version stamp, commit half.                                                   |
-| `COMPRESS_BINARY`            | `1`                     | `0` skips UPX: ~0.5 MB larger, ~165 ms faster to start, legible to `strings`. |
-| `VITE_MICA_DISABLED_APPS`    | empty (off)             | Baked into the build, same shape as `mica_disabled_apps` (see README).        |
-| `VITE_MICA_DEFAULT_DOCK`     | empty (built-in dock)   | Baked into the build, same shape as `mica_default_dock` (see README).         |
-| `VITE_MICA_DEFAULT_CONTACTS` | empty (off)             | Baked into the build, same shape as `mica_default_contacts` (see README).     |
+| Variable                     | Default                 | What it does                                                                                 |
+| ---------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |
+| `MICA_PORT`                  | `8080`                  | Host port; set but empty, the daemon picks a free one. The container always listens on 8080. |
+| `TZ`                         | `America/Los_Angeles`   | The **server log** timestamps, and nothing else — see below.                                 |
+| `GIT_BRANCH`                 | _(Dockerfile: main)_    | Version stamp, branch half.                                                                  |
+| `GIT_SHA`                    | _(Dockerfile: unknown)_ | Version stamp, commit half.                                                                  |
+| `COMPRESS_BINARY`            | `1`                     | `0` skips UPX: ~0.5 MB larger, ~165 ms faster to start, legible to `strings`.                |
+| `VITE_MICA_DISABLED_APPS`    | empty (off)             | Baked into the build, same shape as `mica_disabled_apps` (see README).                       |
+| `VITE_MICA_DEFAULT_DOCK`     | empty (built-in dock)   | Baked into the build, same shape as `mica_default_dock` (see README).                        |
+| `VITE_MICA_DEFAULT_CONTACTS` | empty (off)             | Baked into the build, same shape as `mica_default_contacts` (see README).                    |
 
 The last three exist because the demo has no `server.cfg` to hold a convar in —
 `pnpm --filter web build` reads them as `import.meta.env` values, the same

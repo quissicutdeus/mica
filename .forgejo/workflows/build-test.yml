@@ -385,8 +385,21 @@ jobs:
             demo.args.MICA_CALVER=0.0.0-ci.${{ github.run_number }}
 
       # `docker build` succeeding proves the image assembles, not that it serves.
+      #
+      # On GitHub the smoke test below reaches the demo on the host's 127.0.0.1:8080. On
+      # Forgejo it goes over the demo's network instead, so the host port is never used,
+      # and a fixed one only fails the job whenever something on tatooine already holds
+      # 8080. An empty MICA_PORT lets the daemon pick a free port (see compose.yaml). It is
+      # set on the command line, not in a step `env:`, so it cannot depend on whether the
+      # runner exports an empty value or drops it.
       - name: Start it
-        run: docker compose up -d
+        run: |
+          if [ "${{ github.server_url }}" = https://github.com ]; then
+            docker compose up -d
+          else
+            MICA_PORT= docker compose up -d
+            echo "published on $(docker compose port demo 8080)"
+          fi
 
       - name: Wait for healthy
         run: |
