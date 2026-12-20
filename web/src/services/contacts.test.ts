@@ -67,10 +67,10 @@ describe('contacts store', () => {
   });
 
   it('rejects sharing contact when mandatory firstname or phone is missing', async () => {
-    await expect(contacts.share({ firstname: '', phone: '555-0100' } as any)).rejects.toThrow(
+    await expect(contacts.share({ firstname: '', phone: '555-0100' })).rejects.toThrow(
       'First name and phone number are required to share contact.'
     );
-    await expect(contacts.share({ firstname: 'John', phone: '' } as any)).rejects.toThrow(
+    await expect(contacts.share({ firstname: 'John', phone: '' })).rejects.toThrow(
       'First name and phone number are required to share contact.'
     );
   });

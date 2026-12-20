@@ -113,13 +113,13 @@ describe('createCrudStore', () => {
     const store = createCrudStore<Row>('Rows', events);
     vi.spyOn(fetchNuiModule, 'fetchNui').mockRejectedValue(new Error('Player not authenticated'));
 
-    await expect(store.add({ label: 'x' } as any)).rejects.toThrow('Player not authenticated');
+    await expect(store.add({ label: 'x' })).rejects.toThrow('Player not authenticated');
     expect(get(store)).toEqual([]);
   });
 
   it('says which write it has no event for, instead of calling undefined', async () => {
     const readOnly = createCrudStore<Row>('Rows', { list: 'getRows' });
-    await expect(readOnly.add({ label: 'x' } as any)).rejects.toThrow(
+    await expect(readOnly.add({ label: 'x' })).rejects.toThrow(
       'The Rows store has no create event.'
     );
   });

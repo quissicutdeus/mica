@@ -198,12 +198,10 @@ const sourcesIn = (set) =>
     [...set].filter((f) => (f.endsWith('.ts') && !f.endsWith('.d.ts')) || f.endsWith('.svelte'))
   );
 
-if (unresolved.length > 0) {
-  // Not a warning. An import this gate cannot follow is a hole in the reachability walk, so
-  // the answer it produced is not trustworthy and must not be reported as a pass.
-  for (const u of unresolved)
-    problems.push(`unresolvable relative import, reachability is incomplete: ${u}`);
-}
+// Not a warning. An import this gate cannot follow is a hole in the reachability walk, so
+// the answer it produced is not trustworthy and must not be reported as a pass.
+for (const u of unresolved)
+  problems.push(`unresolvable relative import, reachability is incomplete: ${u}`);
 
 // 1. The TS 7 side, exactly: every non-test `.ts` that does not reach a `.svelte`, and
 //    nothing else. Both directions — a file wrongly excluded loses TS 7 silently, and a
