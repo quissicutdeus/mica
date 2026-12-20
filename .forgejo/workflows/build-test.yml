@@ -89,9 +89,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-          # setup-node's pnpm cache is GitHub's cache service, for GitHub's own machines;
-          # mica's runner keeps the store itself (above).
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - name: Install dependencies
         # --ignore-scripts: same reason the Dockerfile uses it -- the root "prepare"
         # script installs dev git hooks, which CI never needs and which fails here
@@ -204,9 +201,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 26
-          # setup-node's pnpm cache is GitHub's cache service, for GitHub's own machines;
-          # mica's runner keeps the store itself (above).
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
@@ -311,14 +305,12 @@ jobs:
       - name: Lint the Go server and the Dockerfile
         run: node scripts/lint-container.js --require
 
-      # On GitHub the steps run on the VM, next to its daemon. On the Forgejo runner they run
-      # in a container, and the runner mounts its own daemon's socket into it: rootless
+      # The steps run in a container, and the runner mounts its own daemon's socket into it: rootless
       # Podman's Docker-compatible API, as the runner's own account on tatooine, at the
       # path the docker CLI looks for first. `docker version` is the check that it is
       # there: a job that lands on a runner without one fails here, with that said, not
       # three steps later inside Buildx.
       - name: Reach the runner's Docker daemon
-        if: github.server_url != 'https://github.com'
         run: docker version --format 'daemon {{.Server.Version}}'
 
       # A container-driver builder. `cache-to` needs one: the default `docker` driver
@@ -386,20 +378,15 @@ jobs:
 
       # `docker build` succeeding proves the image assembles, not that it serves.
       #
-      # On GitHub the smoke test below reaches the demo on the host's 127.0.0.1:8080. On
-      # Forgejo it goes over the demo's network instead, so the host port is never used,
+      # The smoke test below goes over the demo's network, so the host port is never used,
       # and a fixed one only fails the job whenever something on tatooine already holds
       # 8080. An empty MICA_PORT lets the daemon pick a free port (see compose.yaml). It is
       # set on the command line, not in a step `env:`, so it cannot depend on whether the
       # runner exports an empty value or drops it.
       - name: Start it
         run: |
-          if [ "${{ github.server_url }}" = https://github.com ]; then
-            docker compose up -d
-          else
-            MICA_PORT= docker compose up -d
-            echo "published on $(docker compose port demo 8080)"
-          fi
+          MICA_PORT='' docker compose up -d
+          echo "published on $(docker compose port demo 8080)"
 
       - name: Wait for healthy
         run: |
@@ -414,18 +401,13 @@ jobs:
           docker compose logs --no-log-prefix demo >&2
           exit 1
 
-      - name: Smoke test
-        if: github.server_url == 'https://github.com'
-        run: node scripts/smoke-image.js
-
-      # compose.yaml publishes the port on 127.0.0.1 of the daemon's host, which on the
-      # Forgejo runner is the runner account's own Podman, not the container running these
+      # compose.yaml publishes the port on 127.0.0.1 of the daemon's host, which is the
+      # runner account's own Podman, not the container running these
       # steps.
       # Rather than publish it wider, the job container joins the demo's network for the
       # length of the test and reaches the server by its service name. The disconnect
       # matters: `docker compose down` cannot remove a network that still has a member.
       - name: Smoke test, from inside the demo's network
-        if: github.server_url != 'https://github.com'
         run: |
           net=$(docker inspect \
             --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' \
@@ -455,20 +437,15 @@ jobs:
     # per-job, so a new job without it silently reintroduces the doubled run on every
     # push to dev.
     if: github.event_name != 'pull_request' || github.head_ref != 'dev'
-    # Where the service container answers depends on who is running the job. GitHub runs
-    # the steps on the VM and publishes the service's port to it, so it is `localhost`.
-    # A Forgejo runner puts the steps in a container on a per-job network with the
-    # service, where it answers by its service name and nothing is published to
-    # localhost -- the harness reported ECONNREFUSED 127.0.0.1:3306 there.
+    # The runner puts the steps in a container on a per-job network with the service,
+    # where it answers by its service name, on its own 3306, and nothing is published
+    # to localhost -- the harness reported ECONNREFUSED 127.0.0.1:3306 there.
     #
-    # The port is ephemeral for the same reason. A fixed `3306:3306` binds the host's 3306,
-    # and the Forgejo runner runs `schema` and `endpoints` at once against one shared docker
-    # daemon, so the second to start failed with "Bind for 0.0.0.0:3306". GitHub reports the
-    # port it picked as `job.services.mariadb.ports['3306']` (the `job` context exists only
-    # in steps, so MICA_DB_PORT is set per step, not here); on Forgejo the service name is
-    # reached on the container's own 3306.
+    # No port is published: `schema` and `endpoints` run at once against one shared
+    # docker daemon, so a fixed `3306:3306` failed the second to start with "Bind for
+    # 0.0.0.0:3306", and the service name needs none.
     env:
-      MICA_DB_HOST: ${{ github.server_url == 'https://github.com' && 'localhost' || 'mariadb' }}
+      MICA_DB_HOST: mariadb
     strategy:
       matrix:
         node-version: [26]
@@ -485,8 +462,6 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        ports:
-          - 3306
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -508,20 +483,17 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-          # setup-node's pnpm cache is GitHub's cache service, for GitHub's own machines;
-          # mica's runner keeps the store itself (above).
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Test migrations
         env:
-          MICA_DB_PORT: ${{ github.server_url == 'https://github.com' && job.services.mariadb.ports['3306'] || 3306 }}
+          MICA_DB_PORT: 3306
           MICA_DB_USER: root
           MICA_DB_PASSWORD: mica-test
         run: node scripts/test-migrations.js
       - name: Test schemas
         env:
-          MICA_DB_PORT: ${{ github.server_url == 'https://github.com' && job.services.mariadb.ports['3306'] || 3306 }}
+          MICA_DB_PORT: 3306
           MICA_DB_USER: root
           MICA_DB_PASSWORD: mica-test
         run: node scripts/test-schema.js
@@ -538,9 +510,9 @@ jobs:
     runs-on: ubuntu-26.04
     # Same carve-out as `verify` above, for the reason `schema` gives.
     if: github.event_name != 'pull_request' || github.head_ref != 'dev'
-    # Host and port as `schema` explains: ephemeral, so the two jobs cannot collide on 3306.
+    # Host and port as `schema` explains: nothing published, so the two jobs cannot collide.
     env:
-      MICA_DB_HOST: ${{ github.server_url == 'https://github.com' && 'localhost' || 'mariadb' }}
+      MICA_DB_HOST: mariadb
     strategy:
       matrix:
         node-version: [26]
@@ -555,8 +527,6 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        ports:
-          - 3306
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -578,14 +548,11 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-          # setup-node's pnpm cache is GitHub's cache service, for GitHub's own machines;
-          # mica's runner keeps the store itself (above).
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Test endpoints
         env:
-          MICA_DB_PORT: ${{ github.server_url == 'https://github.com' && job.services.mariadb.ports['3306'] || 3306 }}
+          MICA_DB_PORT: 3306
           MICA_DB_USER: root
           MICA_DB_PASSWORD: mica-test
         run: node scripts/test-endpoints.js

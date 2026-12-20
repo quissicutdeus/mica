@@ -50,9 +50,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 26
-          # setup-node's pnpm cache is GitHub's cache service, for GitHub's own machines;
-          # mica's runner keeps the store itself (above).
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
 
       # --ignore-scripts: the root "prepare" script installs dev git hooks, which a CI job
       # has no use for.
