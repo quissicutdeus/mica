@@ -35,9 +35,14 @@
   minimumReleaseAge: '3 days',
   internalChecksFilter: 'strict',
 
-  // pnpm 12 reads pnpm-workspace.yaml's allowBuilds and overrides, which an
-  // older pnpm would rewrite the lockfile without.
-  constraints: { pnpm: '12', node: '26' },
+  // The pnpm and node that rewrite pnpm-lock.yaml: the versions CI's job image
+  // runs (NODE_VERSION, PNPM_VERSION in the ansible repo's
+  // stacks/forgejo-runner/Containerfile), moved with it. Exact, because a
+  // range makes Renovate look the versions up, node's through GitHub's API,
+  // which it may not use (it has no github.com token), and then it updates
+  // no lockfile. pnpm 12 reads pnpm-workspace.yaml's allowBuilds and
+  // overrides, which an older pnpm would rewrite the lockfile without.
+  constraints: { pnpm: '12.30.1', node: '26.15.1' },
 
   prConcurrentLimit: 10,
   prHourlyLimit: 0,
