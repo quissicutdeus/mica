@@ -106,10 +106,15 @@ read-only. A change to it mid-wave stops the wave: the lead amends it and
 re-briefs every lane that reads it.
 
 Callsigns come from the roster in `lead.md`: one fixed clone per agent type,
-always the same name, with no reserve (owner's rule, 2026-11-09). So only one
-lane of a type is live at a time; a second ticket in that directory goes to the
-live lane. Never give a lane the lead's name, which makes the transcript
-ambiguous about who decided what.
+always the same name (owner's rule, 2026-11-09). So only one lane of a type is
+live at a time; a second ticket in that directory goes to the live lane. The
+exception is the two named helpers, Waxer for `server` and Thire for `sdk`
+(2026-12-20): spawn one only beside its lead lane and only when the tickets
+split into disjoint file sets, brief both with the other's fence and callsign,
+and tell them to settle the boundary between them by `SendMessage` to each
+other, never by editing across it. Each still reports to `team-lead`. Never give
+a lane the lead's name, which makes the transcript ambiguous about who decided
+what.
 
 ## Spawn mode decides what can collide
 

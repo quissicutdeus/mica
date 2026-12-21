@@ -51,9 +51,17 @@ dug until he found the chip; `Plan` is **Wolffe**; `general-purpose` is
 
 **One name per type, always** (owner's rule, 2026-11-09). Every lane of a type
 takes that type's name, in every session and every wave: a server lane is Cody,
-every time. There is no reserve. So one lane of a type is live at a time: two
-tickets in one directory are one lane with two commits, and a later lane of the
-type reuses the name once the earlier one is stopped.
+every time. So one lane of a type is live at a time: two tickets in one
+directory are one lane with two commits, and a later lane of the type reuses the
+name once the earlier one is stopped.
+
+**Two types have one helper each** (owner's rule, 2026-12-20): `server` may run
+a second lane, **Waxer** (of Cody's 212th), and `sdk` a second, **Thire** (Fox's
+Coruscant Guard). A helper runs only beside its lead lane, never alone, and only
+when the work splits into file sets that do not overlap. The pair message each
+other directly about the boundary between them, by callsign; each still reports
+to the lead, and neither edits a file the other holds. No other type has a
+helper.
 
 The callsign is also the `SendMessage` address, so it is never `Rex`. Names
 recur within and across sessions by design: recover a dead lead from the newest
