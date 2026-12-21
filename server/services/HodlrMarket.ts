@@ -8,6 +8,7 @@ import { statusWritesMayRun } from '../lib/statusWrites';
 import { startupJobsMayRunNow, whenSchemaReady } from '../lib/schemaReady';
 import type { PricePoint } from '@mica/shared/types';
 import { traceOf } from '../lib/sqlErrors';
+import { instantAs } from '../lib/instants';
 
 /**
  * The single global coin price, ticked by the server and persisted for the chart.
@@ -376,7 +377,7 @@ export const isMarketReady = (): boolean => restored;
 export const getPriceHistory = async (): Promise<PricePoint[]> => {
   try {
     return await Database.query<PricePoint[]>(
-      `SELECT \`price\`, \`recorded_at\` FROM \`${PRICE_HISTORY_TABLE}\`
+      `SELECT \`price\`, ${instantAs('recorded_at')} FROM \`${PRICE_HISTORY_TABLE}\`
        WHERE \`status\` = 'active' AND \`recorded_at\` >= NOW() - INTERVAL ? HOUR
        ORDER BY \`recorded_at\` ASC`,
       [CHART_WINDOW_HOURS]

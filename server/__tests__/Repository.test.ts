@@ -30,6 +30,14 @@ interface TestRow {
   updated_at: string;
 }
 
+/**
+ * `SELECT *` as a Repository reads `mica_test`: every column, then each time column again as its
+ * stored instant in epoch ms, so that one is the value the row carries (MICA-512).
+ */
+const MICA_TEST_STAR =
+  'SELECT *, CAST(UNIX_TIMESTAMP(`created_at`) * 1000 AS SIGNED) AS `created_at`, ' +
+  'CAST(UNIX_TIMESTAMP(`updated_at`) * 1000 AS SIGNED) AS `updated_at`';
+
 class TestRepo extends Repository<TestRow> {
   protected tableName = 'mica_test';
   protected columns = ['id', 'citizenid', 'title', 'content', 'status', 'created_at', 'updated_at'];
@@ -330,7 +338,8 @@ describe('Repository — findDeleted (MICA-75-wiring)', () => {
     await repo.findDeleted('CIT_OWNER', 30);
 
     expect(sqlOf(dbMock.query.mock.calls[0])).toBe(
-      'SELECT * FROM `mica_test` ' +
+      MICA_TEST_STAR +
+        ' FROM `mica_test` ' +
         "WHERE `citizenid` = ? AND `status` = 'deleted' " +
         'AND `updated_at` >= NOW() - INTERVAL ? DAY ' +
         'ORDER BY `updated_at` DESC'
@@ -350,7 +359,8 @@ describe('Repository — findDeleted (MICA-75-wiring)', () => {
     await repo.findDeleted('CIT_OWNER', 30, ['id', 'title', 'updated_at']);
 
     expect(sqlOf(dbMock.query.mock.calls[0])).toBe(
-      'SELECT `id`, `title`, `updated_at` FROM `mica_test` ' +
+      'SELECT `id`, `title`, CAST(UNIX_TIMESTAMP(`updated_at`) * 1000 AS SIGNED) AS `updated_at` ' +
+        'FROM `mica_test` ' +
         "WHERE `citizenid` = ? AND `status` = 'deleted' " +
         'AND `updated_at` >= NOW() - INTERVAL ? DAY ' +
         'ORDER BY `updated_at` DESC'
@@ -392,7 +402,7 @@ describe('Repository — reads', () => {
     await new TestRepo().findAll({ citizenid: 'CIT_A' } as Partial<TestRow>);
 
     expect(sqlOf(dbMock.query.mock.calls[0])).toBe(
-      'SELECT * FROM `mica_test` WHERE `citizenid` = ? AND `status` = ?'
+      MICA_TEST_STAR + ' FROM `mica_test` WHERE `citizenid` = ? AND `status` = ?'
     );
     expect(paramsOf(dbMock.query.mock.calls[0])).toEqual(['CIT_A', 'active']);
   });
@@ -423,7 +433,7 @@ describe('Repository — reads', () => {
     await new TestRepo().findById(3, 'CIT_OWNER');
 
     expect(sqlOf(dbMock.single.mock.calls[0])).toBe(
-      'SELECT * FROM `mica_test` WHERE `id` = ? AND `citizenid` = ?'
+      MICA_TEST_STAR + ' FROM `mica_test` WHERE `id` = ? AND `citizenid` = ?'
     );
     expect(paramsOf(dbMock.single.mock.calls[0])).toEqual([3, 'CIT_OWNER']);
   });
@@ -431,7 +441,9 @@ describe('Repository — reads', () => {
   it('leaves findById unscoped for server-internal reads', async () => {
     await new TestRepo().findById(3);
 
-    expect(sqlOf(dbMock.single.mock.calls[0])).toBe('SELECT * FROM `mica_test` WHERE `id` = ?');
+    expect(sqlOf(dbMock.single.mock.calls[0])).toBe(
+      MICA_TEST_STAR + ' FROM `mica_test` WHERE `id` = ?'
+    );
     expect(paramsOf(dbMock.single.mock.calls[0])).toEqual([3]);
   });
 
@@ -582,7 +594,7 @@ describe('Repository: keyset paging', () => {
     await new TestRepo().findAll({ citizenid: 'CIT_A' } as never);
 
     expect(dbMock.query.mock.calls[0][0]).toBe(
-      'SELECT * FROM `mica_test` WHERE `citizenid` = ? AND `status` = ?'
+      MICA_TEST_STAR + ' FROM `mica_test` WHERE `citizenid` = ? AND `status` = ?'
     );
     expect(dbMock.query.mock.calls[0][0]).not.toContain('ORDER BY');
     expect(dbMock.query.mock.calls[0][0]).not.toContain('LIMIT');
@@ -592,7 +604,9 @@ describe('Repository: keyset paging', () => {
     await new TestRepo().findAll({} as never, { limit: 30 });
 
     const [sql, params] = dbMock.query.mock.calls[0];
-    expect(sql).toBe('SELECT * FROM `mica_test` WHERE `status` = ? ORDER BY `id` DESC LIMIT ?');
+    expect(sql).toBe(
+      MICA_TEST_STAR + ' FROM `mica_test` WHERE `status` = ? ORDER BY `id` DESC LIMIT ?'
+    );
     expect(params).toEqual(['active', 30]);
   });
 

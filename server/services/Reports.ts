@@ -294,7 +294,7 @@ class ReportRepository extends SchemaRepository<Report> {
     return openRows(
       this.tableName,
       await Database.query<Report[]>(
-        `SELECT * FROM \`${this.tableName}\`
+        `SELECT ${this.selectList()} FROM \`${this.tableName}\`
          WHERE \`status\` IN ('active', 'erased') AND \`resolution\` <> 'pending'`,
         []
       )

@@ -76,6 +76,7 @@ import { __setSchemaReadyForTests } from '../lib/schemaReady';
 import { callAsResource } from './invokingResource';
 import { installTestPhone, NOT_HELD_REPLY, refusePhone } from './phoneStub';
 import type { InvoiceRow } from '../repositories/InvoiceRepository';
+import { instantsAsWord } from './instantSql';
 
 /**
  * MICA-240. What matters here is the money discipline around a row a client can only ever
@@ -166,7 +167,7 @@ describe('what a client can reach', () => {
     expect(reply).toEqual([wire]);
     const [sql, params] = dbMock.query.mock.calls[0];
     // By name, never `*` (MICA-433): `payee` is the biller's citizenid.
-    expect(String(sql)).not.toContain('*');
+    expect(instantsAsWord(String(sql))).not.toContain('*');
     expect(String(sql)).not.toContain('payee');
     expect(String(sql)).toContain('`from_label`, `amount`');
     expect(String(sql).replace(/\s+/g, ' ')).toContain(

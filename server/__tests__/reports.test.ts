@@ -56,6 +56,7 @@ import '../services/Glimpse';
 import '../services/GlimpseComments';
 import '../services/Marketplace';
 import '../services/Spark';
+import { withoutInstants } from './instantSql';
 import {
   isReportableTable,
   isReportCategory,
@@ -1113,7 +1114,7 @@ describe('a report on a row its owner erased (MICA-428)', () => {
     reports = { 9: report(9), 10: report(10) };
     dbMock.single.mockImplementation(async (sql: string, params: unknown[] = []) => {
       const text = String(sql).replace(/\s+/g, ' ');
-      if (text.startsWith('SELECT * FROM `mica_reports`'))
+      if (withoutInstants(text).startsWith('SELECT * FROM `mica_reports`'))
         return reports[Number(params[0])] ?? null;
       if (text.startsWith('SELECT `status` FROM `mica_messages`')) return { status: target.status };
       if (text.startsWith('SELECT `citizenid`, `status`, `message` AS preview')) {

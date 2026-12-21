@@ -25,6 +25,7 @@ import {
 import { PRIVACY_DELETE_CONFIRMATION, privacyContract } from '@mica/shared/contracts/privacy';
 import type { PrivacyDeleteResult, PrivacyExport, PrivacyExportCategory } from '@mica/shared/types';
 import { traceOf } from '../lib/sqlErrors';
+import { instantAs, instantColumnsOf } from '../lib/instants';
 
 /**
  * A player's own data: export all of it, or delete all of it (MICA-168).
@@ -402,10 +403,28 @@ export const exportFilterFor = (table: string): { sql: string; params: unknown[]
   return filter ? filter() : null;
 };
 
+/**
+ * A table's `timestamp` columns: a declared table's own and its framework pair, or a child
+ * table's declared ones. Exported as their stored instant in epoch ms, never raw (MICA-512).
+ */
+const instantsOf = (table: string): readonly string[] => {
+  for (const service of declaredServices) {
+    if (service.table === table) return instantColumnsOf(service);
+    const child = service.childTables.find((candidate) => candidate.name === table);
+    if (child) {
+      return Object.entries(child.columns)
+        .filter(([name, spec]) => specOf(name, spec).type === 'timestamp')
+        .map(([name]) => name);
+    }
+  }
+  return [];
+};
+
 export const exportSql = (plan: ExportPlan, filter: string | null = null): string => {
   const sealedHere = new Set(encryptedColumnsOf(plan.table).map((entry) => entry.column));
+  const instants = instantsOf(plan.table);
   const select = [
-    ...plan.plain.map(ident),
+    ...plan.plain.map((name) => (instants.includes(name) ? instantAs(name) : ident(name))),
     ...plan.context.map(ident),
     // A sealed column's size is its plaintext's (MICA-431): what the player stored, not the
     // ciphertext, which reads a third high.

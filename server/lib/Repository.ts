@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Database } from './Database';
+import { allColumns, columnList as instantSafeColumns } from './instants';
 import { versionContext, writeVersioned, type VersionReason } from './versions';
 import { PlayerFacingError } from './errors';
 import { citizenIdColumnWidth } from './ownerWidth';
@@ -376,6 +377,30 @@ export abstract class Repository<T> {
     return this.hasColumn('citizenid');
   }
 
+  /**
+   * A select list for this table: every column (`*`) or `columns`, with each `timestamp` read
+   * as its stored instant in epoch milliseconds (MICA-512, `instants.ts` has why). After `*`,
+   * the instant shares the raw column's name and is selected later, so it is the value the row
+   * carries. `alias` qualifies each column, for a read that joins.
+   */
+  protected selectList(columns?: readonly string[], alias?: string): string {
+    const source = { columns: this.columns, columnRules: this.columnRules };
+    return columns ? instantSafeColumns(source, columns, alias) : allColumns(source, alias);
+  }
+
+  /**
+   * The columns a projected read selects, `projectionFor`'s widening included, and which of them
+   * the caller did not ask for. No projection: `undefined`, every column.
+   */
+  private projectedColumns(
+    projection: readonly string[] | undefined,
+    label: string
+  ): { columns: readonly string[] | undefined; added: string[] } {
+    if (!projection || projection.length === 0) return { columns: undefined, added: [] };
+    this.assertColumns([...projection], label);
+    return this.projectionFor(projection);
+  }
+
   /** Does this table follow the phone rather than only the citizen (MICA-281)? */
   protected get hasDeviceColumn(): boolean {
     return this.hasColumn('device_id');
@@ -601,8 +626,7 @@ export abstract class Repository<T> {
       this.assertColumns(needed, 'update context');
       context =
         (await Database.single<Record<string, unknown>>(
-          `SELECT ${needed.map((column) => `\`${column}\``).join(', ')} ` +
-            `FROM \`${this.tableName}\` WHERE \`id\` = ?`,
+          `SELECT ${this.selectList(needed)} FROM \`${this.tableName}\` WHERE \`id\` = ?`,
           [id]
         )) ?? null;
       return context;
@@ -770,7 +794,7 @@ export abstract class Repository<T> {
    * server-internal reads that are already authorized.
    */
   async findById(id: number | string, citizenid?: string, deviceId?: string): Promise<T | null> {
-    let query = `SELECT * FROM \`${this.tableName}\` WHERE \`id\` = ?`;
+    let query = `SELECT ${this.selectList()} FROM \`${this.tableName}\` WHERE \`id\` = ?`;
     const params: unknown[] = [id];
 
     if (citizenid) {
@@ -863,16 +887,9 @@ export abstract class Repository<T> {
       bound.push(page.cursor);
     }
 
-    let selection = '*';
-    let added: string[] = [];
-    if (projection && projection.length > 0) {
-      this.assertColumns([...projection], 'findAll projection');
-      const widened = this.projectionFor(projection);
-      added = widened.added;
-      selection = widened.columns.map((column) => `\`${column}\``).join(', ');
-    }
+    const { columns: selected, added } = this.projectedColumns(projection, 'findAll projection');
 
-    let query = `SELECT ${selection} FROM \`${this.tableName}\``;
+    let query = `SELECT ${this.selectList(selected)} FROM \`${this.tableName}\``;
     if (conditions.length > 0) {
       query += ` WHERE ${conditions.join(' AND ')}`;
     }
@@ -1154,21 +1171,17 @@ export abstract class Repository<T> {
       );
     }
 
-    let selection = '*';
-    let added: string[] = [];
-    if (projection && projection.length > 0) {
-      this.assertColumns([...projection], 'findDeleted projection');
-      const widened = this.projectionFor(projection);
-      added = widened.added;
-      selection = widened.columns.map((column) => `\`${column}\``).join(', ');
-    }
+    const { columns: selected, added } = this.projectedColumns(
+      projection,
+      'findDeleted projection'
+    );
 
     const phone = this.devicePredicate('findDeleted', deviceId);
     const params: unknown[] = [citizenid];
     if (phone.param !== undefined) params.push(phone.param);
     params.push(windowDays);
     const rows = await Database.query<T[]>(
-      `SELECT ${selection} FROM \`${this.tableName}\`
+      `SELECT ${this.selectList(selected)} FROM \`${this.tableName}\`
        WHERE \`citizenid\` = ?${phone.sql} AND \`status\` = 'deleted'
          AND \`updated_at\` >= NOW() - INTERVAL ? DAY
        ORDER BY \`updated_at\` DESC`,

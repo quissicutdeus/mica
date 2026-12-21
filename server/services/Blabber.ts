@@ -36,6 +36,7 @@ import { BlabberRepository } from '../repositories/BlabberRepository';
 import { buildDeepLink } from '@mica/shared/deepLink';
 import { isInlineImage } from '@mica/shared/imageSource';
 import { defineSocialApp } from '../lib/socialApp';
+import { columnList } from '../lib/instants';
 
 /** The app id, which is also the handle namespace accounts are claimed in. */
 const APP = 'blabber';
@@ -887,7 +888,7 @@ app.registerEvent('feed', async (source, cbId, data, citizenid) => {
       ? null
       : await ownedAccount(data.account_id, citizenid, APP);
 
-  const projection = blabber.resolved.publicColumns.map((column) => `\`${column}\``).join(', ');
+  const projection = columnList(blabber.resolved, blabber.resolved.publicColumns);
   const cursorClause = cursor === null ? '' : ' AND `id` < ?';
   const blockClause = viewer
     ? " AND `account_id` NOT IN (SELECT `blocked_account_id` FROM `mica_account_blocks` WHERE `blocker_account_id` = ? AND `status` = 'active')"
@@ -978,7 +979,7 @@ app.registerEvent('search', async (source, cbId, data) => {
   const q = data.q;
   const { limit, cursor } = pageBounds(data, paging);
 
-  const projection = blabber.resolved.publicColumns.map((column) => `\`${column}\``).join(', ');
+  const projection = columnList(blabber.resolved, blabber.resolved.publicColumns);
   const cursorClause = cursor === null ? '' : ' AND `id` < ?';
   const like = `%${q}%`;
 
@@ -1032,7 +1033,7 @@ app.registerEvent('by_tag', async (source, cbId, data) => {
     throw new PlayerFacingError('A tag is required.', { key: 'server.blabber.tagRequired' });
 
   const { limit, cursor } = pageBounds(data, paging);
-  const projection = blabber.resolved.publicColumns.map((column) => `b.\`${column}\``).join(', ');
+  const projection = columnList(blabber.resolved, blabber.resolved.publicColumns, 'b');
   const cursorClause = cursor === null ? '' : ' AND b.`id` < ?';
 
   const params: unknown[] = [tag.toLowerCase()];
@@ -1096,7 +1097,7 @@ app.registerEvent('profile', async (source, cbId, data, citizenid) => {
    * projection comes from, so `citizenid` cannot leak: on a profile it would be the single most
    * useful field for correlating an alt back to its owner.
    */
-  const projection = blabber.resolved.publicColumns.map((column) => `\`${column}\``).join(', ');
+  const projection = columnList(blabber.resolved, blabber.resolved.publicColumns);
   const parentClause = repliesOnly ? 'IS NOT NULL' : 'IS NULL';
   const cursorClause = cursor === null ? '' : ' AND `id` < ?';
 
@@ -1160,7 +1161,7 @@ app.registerEvent('following', async (source, cbId, data, citizenid) => {
 
   const { limit, cursor } = pageOf(data);
 
-  const projection = blabber.resolved.publicColumns.map((column) => `\`${column}\``).join(', ');
+  const projection = columnList(blabber.resolved, blabber.resolved.publicColumns);
   const cursorClause = cursor === null ? '' : ' AND `id` < ?';
 
   const params: unknown[] = [viewer.id, viewer.id];

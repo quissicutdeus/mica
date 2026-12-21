@@ -27,6 +27,7 @@ import { mentionedHandles } from '@mica/shared/richText';
 import { buildDeepLink } from '@mica/shared/deepLink';
 import type { Account, GlimpseCreated, GlimpseEngagement, GlimpsePost } from '@mica/shared/types';
 import { traceOf } from '../lib/sqlErrors';
+import { columnList } from '../lib/instants';
 
 /** The app id, which is also the handle namespace its accounts are claimed in. */
 export const GLIMPSE_APP = 'glimpse';
@@ -455,7 +456,7 @@ app.registerEvent('following', async (source, cbId, data, citizenid) => {
  */
 app.registerEvent('profile', async (source, cbId, data, citizenid) => {
   const { limit, cursor } = pageOf(data);
-  const accountProjection = accounts.resolved.publicColumns.map((c) => `\`${c}\``).join(', ');
+  const accountProjection = columnList(accounts.resolved, accounts.resolved.publicColumns);
   const account = await Database.single<Account | null>(
     `SELECT ${accountProjection} FROM \`mica_accounts\`
      WHERE \`id\` = ? AND \`app\` = ? AND \`status\` = 'active' LIMIT 1`,

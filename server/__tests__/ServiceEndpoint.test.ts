@@ -27,6 +27,7 @@ import { __setDeviceResolvers, type RequestDeviceOptions } from '../lib/deviceId
 import { TEST_PHONE_ID, TEST_TABLET_ID, installTestPhone } from './phoneStub';
 import { defineContract } from '@mica/shared/contract';
 import { s } from '@mica/shared/schema';
+import { withoutInstants } from './instantSql';
 
 interface TestRow {
   id: number;
@@ -178,7 +179,7 @@ describe('ServiceEndpoint — payload field allowlist', () => {
 
     await call('get', { title: 'Groceries', citizenid: 'CIT_VICTIM', evil: 1 });
 
-    expect(sqlOf(dbMock.query.mock.calls[0])).toBe(
+    expect(withoutInstants(sqlOf(dbMock.query.mock.calls[0]))).toBe(
       'SELECT * FROM `mica_test` WHERE `title` = ? AND `citizenid` = ? AND `status` = ?'
     );
     expect(dbMock.query.mock.calls[0][1]).toEqual(['Groceries', OWNER, 'active']);

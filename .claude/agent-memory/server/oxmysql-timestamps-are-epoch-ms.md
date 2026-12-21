@@ -26,3 +26,15 @@ it per column, before any `COALESCE`) and bound as epoch seconds; never round-
 trip a column's wall time through JS. Prove it on a throwaway MariaDB with the
 session and `TZ` both off UTC, including a DST fall-back hour
 ([[replay-captured-sql-on-mariadb]], [[iso-cutoff-fails-only-in-strict-mode]]).
+
+**Since MICA-512 (2026-12-21)** every read takes the instant:
+`instantAs`/`columnList`/ `allColumns` in `server/lib/instants.ts`,
+`Repository.selectList`, and the guard `server/__tests__/instants.test.ts`.
+`SELECT *, <instant> AS created_at` works because real mysql2 keeps the
+**later** same-named key (proved with oxmysql's `supportBigNumbers` options,
+text and prepared; still a JS `number`). Time columns are found **by
+declaration**, never by name: `mica_notifications.read_at` is a varchar. Don't
+"fix" a read whose value is bound back as a `Date` (the importer) or
+byte-compared (`versions.ts`) on its own: there the raw skew cancels, or the
+compare breaks. `FROM_UNIXTIME(?/1000)` into a timestamp keeps the exact instant
+through both DST edges (12.3).

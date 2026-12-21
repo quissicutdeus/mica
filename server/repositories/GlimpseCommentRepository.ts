@@ -27,7 +27,7 @@ export class GlimpseCommentRepository extends SchemaRepository<GlimpseComment> {
     postId: number,
     opts: { limit: number; cursor: number | null; viewerAccountIds: readonly number[] }
   ): Promise<{ rows: GlimpseComment[]; nextCursor: number | null }> {
-    const projection = this.publicColumns.map((column) => `c.\`${column}\``).join(', ');
+    const projection = this.selectList(this.publicColumns, 'c');
     const cursorClause = opts.cursor === null ? '' : ' AND c.`id` < ?';
     const params: unknown[] = [postId];
 
@@ -69,7 +69,7 @@ export class GlimpseCommentRepository extends SchemaRepository<GlimpseComment> {
 
   /** One comment through the public projection, author joined — `create`'s echo. */
   async findPublicById(id: number): Promise<GlimpseComment | null> {
-    const projection = this.publicColumns.map((column) => `\`${column}\``).join(', ');
+    const projection = this.selectList(this.publicColumns);
     const rows =
       (await Database.query<GlimpseComment[]>(
         `SELECT ${projection} FROM \`mica_glimpse_comments\` WHERE \`id\` = ? LIMIT 1`,

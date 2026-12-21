@@ -218,7 +218,7 @@ export class BlabberRepository extends SchemaRepository<Blab> {
     opts: { limit: number; cursor: number | null; anchorId: number | null }
   ): Promise<{ rows: Blab[]; nextCursor: number | null }> {
     const { limit, cursor, anchorId } = opts;
-    const projection = this.publicColumns.map((column) => `\`${column}\``).join(', ');
+    const projection = this.selectList(this.publicColumns);
     const subtree = "(`id` = ? OR `root_id` = ?) AND `id` != ? AND `status` = 'active'";
 
     let merged: Blab[];
@@ -275,7 +275,7 @@ export class BlabberRepository extends SchemaRepository<Blab> {
   private async selectPublic(ids: number[]): Promise<Blab[]> {
     if (ids.length === 0) return [];
 
-    const projection = this.publicColumns.map((column) => `\`${column}\``).join(', ');
+    const projection = this.selectList(this.publicColumns);
     const placeholders = ids.map(() => '?').join(', ');
 
     return await Database.query<Blab[]>(

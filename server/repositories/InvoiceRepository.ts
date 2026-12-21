@@ -31,9 +31,7 @@ const OPEN_COLUMNS = [
   'status',
   'created_at',
   'updated_at'
-]
-  .map((column) => `\`${column}\``)
-  .join(', ');
+];
 
 /**
  * The three writes an invoice's life needs and the generic path cannot express (MICA-240).
@@ -53,7 +51,7 @@ export class InvoiceRepository extends SchemaRepository<InvoiceRow> {
     const rows = openRows(
       'mica_invoices',
       await Database.query<(Invoice & { citizenid: string })[]>(
-        `SELECT ${OPEN_COLUMNS}, \`citizenid\` FROM \`mica_invoices\`
+        `SELECT ${this.selectList(OPEN_COLUMNS)}, \`citizenid\` FROM \`mica_invoices\`
           WHERE \`citizenid\` = ? AND \`status\` = 'active' AND \`expires_at\` > ?
           ORDER BY \`id\` DESC`,
         [citizenid, now]

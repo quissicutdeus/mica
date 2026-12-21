@@ -380,7 +380,8 @@ const readMarkers = async (
   table: string
 ): Promise<{ id: string; days: number; ageSeconds: number }[]> => {
   const rows = await Database.query<{ id: string; age: number | string | null }[]>(
-    `SELECT m.\`id\` AS \`id\`, TIMESTAMPDIFF(SECOND, m.\`applied_at\`, NOW()) AS \`age\` ` +
+    // The age off the stored instant, not off two wall times a daylight-saving change skews.
+    `SELECT m.\`id\` AS \`id\`, UNIX_TIMESTAMP() - UNIX_TIMESTAMP(m.\`applied_at\`) AS \`age\` ` +
       `FROM \`${SCHEMA_MIGRATIONS_TABLE}\` m WHERE m.\`id\` LIKE ? ` +
       `AND NOT EXISTS (SELECT 1 FROM \`${SCHEMA_MIGRATIONS_TABLE}\` o ` +
       'WHERE o.`id` = ? AND o.`applied_at` > m.`applied_at`)',

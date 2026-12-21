@@ -116,6 +116,13 @@ already sitting under the new name with the real data stranded. MySQL DDL is not
 transactional, so both halves stop at the first failure rather than retrying
 blind.
 
+**A new `timestamp` column breaks reads, not only writes, until that apply
+runs** (MICA-512). Every generic read (`findById`, `findAll`, `findDeleted`)
+names each declared time column again as its epoch-ms instant, so a column the
+live table does not have yet fails the read outright, where `SELECT *` used to
+keep working. Say so in the changelog's "Action required" entry for any change
+that adds one.
+
 In development, against a database you don't mind losing:
 `pnpm generate:sql:reset` writes a drop-and-rebuild file. **Ask before running
 it** — it is destructive, and the output is gitignored on purpose.

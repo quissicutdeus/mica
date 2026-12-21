@@ -42,6 +42,7 @@ import '../services/Spark';
 import { REPORTABLE, recordOwnerDeletion } from '../lib/moderation';
 import '../services/Media';
 import { __resetRateLimits } from '../lib/rateLimit';
+import { withoutInstants } from './instantSql';
 
 /**
  * Moderate, then reopen, and the row goes back to what it was (MICA-386).
@@ -85,7 +86,7 @@ let sequence = 0;
 /** Every erase of a dependent row's table the suite saw, as `table.column [params]`. */
 let dependentErases: string[] = [];
 
-const one = (sql: string) => sql.replace(/\s+/g, ' ').trim();
+const one = (sql: string) => withoutInstants(sql.replace(/\s+/g, ' ').trim());
 
 const target = (table: string, id: number) => targets.get(table)?.find((row) => row.id === id);
 

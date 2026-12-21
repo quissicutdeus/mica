@@ -28,6 +28,7 @@ import { defineContract, responseType } from '@mica/shared/contract';
 import { s } from '@mica/shared/schema';
 import { MAX_ATTACHMENTS } from '@mica/shared/attachments';
 import { buildDeepLink } from '@mica/shared/deepLink';
+import { instantAs } from '../lib/instants';
 import type {
   Account,
   MediaPreview,
@@ -691,7 +692,7 @@ interface MatchRow {
 
 const matchOf = async (a: number, b: number): Promise<MatchRow | null> =>
   await Database.single<MatchRow | null>(
-    `SELECT \`id\`, \`profile_a\`, \`profile_b\`, \`created_at\` FROM \`${MATCHES}\`
+    `SELECT \`id\`, \`profile_a\`, \`profile_b\`, ${instantAs('created_at')} FROM \`${MATCHES}\`
      WHERE \`profile_a\` = ? AND \`profile_b\` = ? AND \`status\` = 'active' LIMIT 1`,
     [Math.min(a, b), Math.max(a, b)]
   );
@@ -746,7 +747,7 @@ const pairStillOpen = async (mine: ProfileRow, target: ProfileRow): Promise<bool
  */
 const forgetProfile = async (profileId: number, accountId: number): Promise<void> => {
   const matches = await Database.query<MatchRow[]>(
-    `SELECT \`id\`, \`profile_a\`, \`profile_b\`, \`created_at\` FROM \`${MATCHES}\`
+    `SELECT \`id\`, \`profile_a\`, \`profile_b\`, ${instantAs('created_at')} FROM \`${MATCHES}\`
      WHERE (\`profile_a\` = ? OR \`profile_b\` = ?) AND \`status\` = 'active'`,
     [profileId, profileId]
   );
@@ -1083,7 +1084,7 @@ app.registerEvent('matches', async (_source, _cbId, _data, citizenid) => {
 
   const rows =
     (await Database.query<MatchRow[]>(
-      `SELECT \`id\`, \`profile_a\`, \`profile_b\`, \`created_at\` FROM \`${MATCHES}\`
+      `SELECT \`id\`, \`profile_a\`, \`profile_b\`, ${instantAs('created_at')} FROM \`${MATCHES}\`
        WHERE (\`profile_a\` = ? OR \`profile_b\` = ?) AND \`status\` = 'active'
        ORDER BY \`id\` DESC
        LIMIT ?`,
@@ -1111,7 +1112,7 @@ app.registerEvent('unmatch', async (_source, _cbId, data, citizenid) => {
   if (!mine) return false;
   const mineId = Number(mine.id);
   const match = await Database.single<MatchRow | null>(
-    `SELECT \`id\`, \`profile_a\`, \`profile_b\`, \`created_at\` FROM \`${MATCHES}\`
+    `SELECT \`id\`, \`profile_a\`, \`profile_b\`, ${instantAs('created_at')} FROM \`${MATCHES}\`
      WHERE \`id\` = ? AND (\`profile_a\` = ? OR \`profile_b\` = ?) AND \`status\` = 'active' LIMIT 1`,
     [data.match_id, mineId, mineId]
   );
@@ -1162,7 +1163,8 @@ app.requirePhoneFor('save', 'swipe', 'block');
  */
 const endMatchesOnBlock = async (blocker: Account, blocked: Account): Promise<void> => {
   const rows = await Database.query<(MatchRow & { a_account: number })[]>(
-    `SELECT m.\`id\`, m.\`profile_a\`, m.\`profile_b\`, m.\`created_at\`, pa.\`account_id\` AS a_account
+    `SELECT m.\`id\`, m.\`profile_a\`, m.\`profile_b\`, ${instantAs('m.created_at')},
+            pa.\`account_id\` AS a_account
      FROM \`${MATCHES}\` m
      JOIN \`${PROFILES}\` pa ON pa.\`id\` = m.\`profile_a\`
      JOIN \`${PROFILES}\` pb ON pb.\`id\` = m.\`profile_b\`

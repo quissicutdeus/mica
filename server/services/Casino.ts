@@ -21,6 +21,7 @@ import type {
   CasinoSpinResult
 } from '@mica/shared/types';
 import { who } from '../lib/who';
+import { instantAs } from '../lib/instants';
 
 /**
  * Casino (MICA-82): European roulette and Crash, staked in bank cash through the framework.
@@ -863,7 +864,7 @@ app.registerEvent('history', async (_source, _cbId, data, citizenid) => {
 
   const rows = await Database.query<HistoryRow[]>(
     'SELECT `id`, `game`, `status`, `stake`, `payout`, `multiplier`, `crash_point`, `result`, ' +
-      '`created_at` FROM `mica_casino_rounds` ' +
+      `${instantAs('created_at')} FROM \`mica_casino_rounds\` ` +
       // Erased rounds are kept for staff and hidden from the player too (MICA-428).
       "WHERE `citizenid` = ? AND `status` NOT IN ('deleted', 'erased')" +
       (cursor === null ? '' : ' AND `id` < ?') +

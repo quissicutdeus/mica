@@ -117,8 +117,7 @@ export class GlimpseRepository extends SchemaRepository<GlimpsePost> {
 
   /** `SELECT <publicColumns>`, for a handler building its own `WHERE`. */
   projection(alias?: string): string {
-    const prefix = alias ? `${alias}.` : '';
-    return this.publicColumns.map((column) => `${prefix}\`${column}\``).join(', ');
+    return this.selectList(this.publicColumns, alias);
   }
 
   /** Author and carousel onto a page of rows already read through `projection()`. */

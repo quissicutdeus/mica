@@ -114,7 +114,7 @@ const bookkeeping = (text: string, params: unknown[]): unknown => {
   if (text.includes('information_schema.STATISTICS')) {
     return [{ n: db.unindexed.has(String(params[0])) ? 0 : 1 }];
   }
-  if (text.startsWith('SELECT m.`id` AS `id`, TIMESTAMPDIFF')) {
+  if (text.startsWith('SELECT m.`id` AS `id`, UNIX_TIMESTAMP() - ')) {
     // A marker announced before the table's off marker is void (MICA-428): older is a larger age.
     const pattern = like(String(params[0]));
     const off = db.markers.get(String(params[1]));
@@ -663,7 +663,9 @@ describe('the first-run grace', () => {
 
     expect(await pruneTable(policy('mica_messages'))).toBe(0);
 
-    const read = calls().find((c) => c.sql.startsWith('SELECT m.`id` AS `id`, TIMESTAMPDIFF'))!;
+    const read = calls().find((c) =>
+      c.sql.startsWith('SELECT m.`id` AS `id`, UNIX_TIMESTAMP() - ')
+    )!;
     expect(read.params).toEqual(['retention:mica_messages:%', 'retention-off:mica_messages']);
     expect(String(read.params[0])).not.toContain('\\');
     expect(markerWrites()[0].params).toEqual(['retention:mica_messages:180d']);
@@ -711,7 +713,7 @@ describe('the first-run grace', () => {
   it('hides nothing when the ledger cannot be read', async () => {
     dbMock.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
       const text = flat(sql);
-      if (text.startsWith('SELECT m.`id` AS `id`, TIMESTAMPDIFF')) {
+      if (text.startsWith('SELECT m.`id` AS `id`, UNIX_TIMESTAMP() - ')) {
         throw new Error('lock wait timeout');
       }
       return bookkeeping(text, params) ?? [{ id: 1 }];

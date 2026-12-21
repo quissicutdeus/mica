@@ -28,6 +28,7 @@ import {
 import { darkchatMessagesContract } from '@mica/shared/contracts/darkchat_messages';
 import type { DarkchatMessage } from '@mica/shared/types';
 import { reasonOf, traceOf } from '../lib/sqlErrors';
+import { instantAs } from '../lib/instants';
 
 const TABLE = 'mica_darkchat_messages';
 
@@ -234,7 +235,7 @@ app.registerEvent('list', async (_source, _cbId, data, citizenid) => {
     })[]
   >(
     `SELECT msg.\`id\`, msg.\`citizenid\`, msg.\`channel_id\`, msg.\`author_member_id\`,
-            msg.\`bot_alias\`, msg.\`body\`, msg.\`created_at\`, mem.\`alias\` AS member_alias,
+            msg.\`bot_alias\`, msg.\`body\`, ${instantAs('msg.created_at')}, mem.\`alias\` AS member_alias,
             mem.\`handle\` AS member_handle, mem.\`citizenid\` AS member_citizenid
      FROM \`mica_darkchat_messages\` msg
      LEFT JOIN \`mica_darkchat_members\` mem ON mem.\`id\` = msg.\`author_member_id\`

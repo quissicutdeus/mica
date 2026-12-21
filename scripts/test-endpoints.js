@@ -94,6 +94,7 @@ const FLOW_CHECKS = {
   createCall: { standalone: 25, qb: 25 },
   micacall: { standalone: 15, qb: 15 },
   unreachableTarget: { standalone: 21, qb: 27 },
+  confiscatedCall: { standalone: 28, qb: 28 },
   lineCall: { standalone: 22, qb: 22 },
   lineText: { standalone: 13, qb: 13 },
   sendMessage: { standalone: 12, qb: 12 },
@@ -104,6 +105,8 @@ const FLOW_CHECKS = {
   privacy: { standalone: 30, qb: 30 },
   leftThread: { standalone: 15, qb: 15 },
   inboxPaging: { standalone: 10, qb: 10 },
+  instants: { standalone: 6, qb: 6 },
+  instantsInbox: { standalone: 9, qb: 9 },
   characterSwitch: { standalone: 0, qb: 18 },
   matrix: { standalone: 8, qb: 8 }
 };
@@ -178,7 +181,9 @@ const buildBundle = async () => {
         // So the matrix can quiesce Battery's wall-clock tick before it diffs the tables.
         `export { __resetBatteryState } from '${root}/server/services/Battery.ts';`,
         // So the matrix can start a crash round that cannot bust under its control (MICA-490).
-        `export { __setCrashDrawForTests } from '${root}/server/services/Casino.ts';`
+        `export { __setCrashDrawForTests } from '${root}/server/services/Casino.ts';`,
+        // MICA-512: the declared notes repository, so `findById` is read as the server reads it.
+        `export { notes } from '${root}/server/services/Notes.ts';`
       ].join('\n'),
       resolveDir: root,
       loader: 'ts'
@@ -1585,6 +1590,108 @@ const runUnreachableTarget = async (shape, numbers, live) => {
   }
 };
 
+/**
+ * MICA-477: a call already connected ends the moment a resource confiscates either party's phone
+ * through `SetPhoneEnabled`, through the hang-up's own teardown: both told `ended`, neither left
+ * in a call, and a row for each side read straight from MariaDB. Returning a phone, or taking
+ * only the tablet, is the positive twin and leaves the call up. Voice teardown in game is not
+ * something this can see.
+ */
+const runConfiscatedCall = async (shape, numbers, live) => {
+  const { kind } = shape;
+  const { A, B } = live;
+  const setEnabled = (src, enabled, device) =>
+    device === undefined
+      ? shape.invoke('fake_dispatch', 'SetPhoneEnabled', src, enabled)
+      : shape.invoke('fake_dispatch', 'SetPhoneEnabled', src, enabled, device);
+  const callRows = async (person) =>
+    await shape.rows(
+      'SELECT `id`, `kind`, `number`, `duration` FROM `mica_phone_call_log` WHERE `citizenid` = ? ORDER BY `id`',
+      [shape.citizenOf(person)]
+    );
+  const connected = async () => {
+    const ring = await shape.fire(A, 'mica:server:phone:start', numbers[2]);
+    check(`${kind}: 2 is rung`, to(ring.sent, INCOMING, B).length, 1);
+    const answer = await shape.fire(B, 'mica:server:phone:answer');
+    check(
+      `${kind}: and both are told it connected`,
+      [to(answer.sent, ACCEPTED, A).length, to(answer.sent, ACCEPTED, B).length],
+      [1, 1]
+    );
+  };
+
+  for (const [taker, side] of [
+    [B, 'the callee'],
+    [A, 'the caller']
+  ]) {
+    step(`${kind}: 1 calls 2, 2 answers, and a resource confiscates ${side}'s phone`);
+    await connected();
+
+    // The positive twins first: neither returning a phone nor taking the tablet ends the call.
+    const returned = await setEnabled(taker, true);
+    check(`${kind}: returning ${side}'s phone answers ok`, returned.result, { ok: true });
+    check(`${kind}: and ends nothing`, to(returned.sent, ENDED, A).length, 0);
+    const tablet = await setEnabled(taker, false, 'tablet');
+    check(`${kind}: taking ${side}'s tablet answers ok`, tablet.result, { ok: true });
+    check(
+      `${kind}: and ends nothing, so both are still in the call`,
+      [
+        to(tablet.sent, ENDED, A).length + to(tablet.sent, ENDED, B).length,
+        await isInCall(shape, A),
+        await isInCall(shape, B)
+      ],
+      [0, true, true]
+    );
+    await setEnabled(taker, true, 'tablet');
+
+    const aBefore = (await callRows(PEOPLE[1])).length;
+    const bBefore = (await callRows(PEOPLE[2])).length;
+    const taken = await setEnabled(taker, false);
+    try {
+      check(`${kind}: SetPhoneEnabled answers ok`, taken.result, { ok: true });
+      check(
+        `${kind}: both are told the call ended, once each, with no payload`,
+        [to(taken.sent, ENDED, A), to(taken.sent, ENDED, B)].map((m) => m.map((e) => e.args)),
+        [[[]], [[]]]
+      );
+      check(
+        `${kind}: neither is left in a call`,
+        [await isInCall(shape, A), await isInCall(shape, B)],
+        [false, false]
+      );
+      check(`${kind}: and nothing is addressed to -1`, toNobody(taken.sent), []);
+      const aRows = (await callRows(PEOPLE[1])).slice(aBefore);
+      const bRows = (await callRows(PEOPLE[2])).slice(bBefore);
+      check(
+        `${kind}: the caller files one outgoing row to the callee`,
+        aRows.map((r) => [r.kind, r.number]),
+        [['outgoing', numbers[2]]]
+      );
+      check(
+        `${kind}: the callee files one incoming row from the caller`,
+        bRows.map((r) => [r.kind, r.number]),
+        [['incoming', numbers[1]]]
+      );
+      check(
+        `${kind}: both rows carry a duration`,
+        [...aRows, ...bRows].every((r) => Number.isInteger(r.duration) && r.duration >= 0),
+        true
+      );
+    } finally {
+      await setEnabled(taker, true);
+    }
+
+    step(`${kind}: the phone is returned, and 1 calls 2 again`);
+    const again = await shape.fire(A, 'mica:server:phone:start', numbers[2]);
+    check(
+      `${kind}: 2 is rung, not 'Line busy'`,
+      [to(again.sent, INCOMING, B).length, to(again.sent, NOTIFY, A).map((m) => m.args[0].key)],
+      [1, []]
+    );
+    await shape.fire(A, 'mica:server:phone:end');
+  }
+};
+
 const CAB = { number: '5550777', label: 'Downtown Cab' };
 const CAB_UNBLOCKABLE = '5550778';
 
@@ -2961,6 +3068,307 @@ const runModerationPush = async (shape, live) => {
   for (const src of [M, S, IVY_AGAIN.src]) await shape.disconnect(src);
 };
 
+/* ------------------------------------------------------------------ instants */
+
+/** The process zone for the instants flow: a DST zone that is not the session's (MICA-512). */
+const PROCESS_ZONE = 'America/New_York';
+
+/**
+ * MICA-512: a time column comes back as the instant it stores, in epoch milliseconds, whatever
+ * zone the MariaDB session and the FXServer process are on. oxmysql's `typeCast` reads a
+ * DATETIME/TIMESTAMP as the session's wall time and parses it in the process's zone, so with the
+ * two on different DST zones both skews are live, and in Europe/Berlin's fall-back hour two
+ * instants an hour apart share one wall time. Seeded by instant, in a UTC session, on notes the
+ * player created through the handler.
+ *
+ * The positive control is the raw read: the same rows through the same oxmysql `typeCast` with
+ * `SELECT *` must come back wrong, or the harness is not reproducing the skew and the instant
+ * reads prove nothing. What is not driven here yet: a NULL time column, and a `timestamp` beside a
+ * varchar `read_at` — both are reads through Messages and Blabber that MICA-512's part 2 sweeps.
+ */
+const runInstants = async (shape, { A }) => {
+  const { kind } = shape;
+  const call = (data, action = 'create') => {
+    shape.bundle().__resetRateLimits();
+    return shape.call(A, 'notes', action, data);
+  };
+  const owner = shape.citizenOf(PEOPLE[1]);
+  const FALL_CEST = Date.UTC(2026, 9, 25, 0, 30);
+  const FALL_CET = Date.UTC(2026, 9, 25, 1, 30);
+  const SPRING = Date.UTC(2026, 2, 29, 1, 30);
+  const seeds = [FALL_CEST, FALL_CET, SPRING];
+
+  step(`${kind}: 1 writes three notes, timed in Berlin's fall-back hour and spring-forward gap`);
+  const ids = [];
+  for (const at of seeds) {
+    const note = await call({ title: `instant ${at}`, content: 'MICA-512' });
+    if (!(note?.id > 0)) throw new Error(`a seeded note was not created: ${JSON.stringify(note)}`);
+    ids.push(note.id);
+  }
+  const [{ tz: adminZone }] = await shape.rows('SELECT @@session.time_zone AS tz');
+  await shape.rows("SET time_zone = '+00:00'");
+  try {
+    for (const [i, id] of ids.entries()) {
+      const changed = await shape.rows(
+        'UPDATE `mica_notes` SET `created_at` = FROM_UNIXTIME(?) WHERE `id` = ?',
+        [seeds[i] / 1000, id]
+      );
+      if (changed.affectedRows !== 1) throw new Error(`seeding note ${id} changed nothing`);
+    }
+  } finally {
+    await shape.rows('SET time_zone = ?', [adminZone]);
+  }
+
+  const [{ tz: oxZone }] = await shape.oxSession('SELECT @@session.time_zone AS tz');
+  const processZone = process.env.TZ;
+  await shape.oxSession('SET time_zone = ?', [INBOX_ZONE]);
+  process.env.TZ = PROCESS_ZONE;
+  try {
+    const [fall] = await shape.oxSession(
+      "SELECT @@session.time_zone AS tz, DATE_FORMAT(FROM_UNIXTIME(?), '%Y-%m-%d %H:%i:%s') AS cest, " +
+        "DATE_FORMAT(FROM_UNIXTIME(?), '%Y-%m-%d %H:%i:%s') AS cet",
+      [FALL_CEST / 1000, FALL_CET / 1000]
+    );
+    check(
+      `${kind}: the session is on ${INBOX_ZONE} and the process on ${PROCESS_ZONE}, and two seeded instants share a wall time`,
+      [fall.tz, Intl.DateTimeFormat().resolvedOptions().timeZone, fall.cest, fall.cet],
+      [INBOX_ZONE, PROCESS_ZONE, '2026-10-25 02:30:00', '2026-10-25 02:30:00']
+    );
+
+    step(`${kind}: 1 reads the notes back`);
+    const listed = await call({}, 'get');
+    if (!Array.isArray(listed)) throw new Error(`notes:get failed: ${JSON.stringify(listed)}`);
+    const byId = new Map(listed.map((row) => [row.id, row]));
+    const read = ids.map((id) => byId.get(id)?.created_at);
+    check(`${kind}: notes:get (findAll) answers each note's instant exactly`, read, seeds);
+    check(`${kind}: and the two fall-back notes an hour apart`, read[1] - read[0], 3_600_000);
+    const { repo } = shape.bundle().notes;
+    const found = [];
+    for (const id of ids) found.push((await repo.findById(id, owner))?.created_at);
+    check(`${kind}: findById answers each note's instant exactly`, found, seeds);
+
+    // The control: the raw column through the same typeCast lands on the wall time.
+    const raw = await shape.oxSession(
+      'SELECT * FROM `mica_notes` WHERE `id` IN (?, ?) ORDER BY `id`',
+      ids.slice(0, 2)
+    );
+    check(
+      `${kind}: a raw SELECT * through the same oxmysql reads both fall-back notes as one wrong time`,
+      [
+        raw.length,
+        raw[0]?.created_at === raw[1]?.created_at,
+        raw.some((row, i) => row.created_at === seeds[i])
+      ],
+      [2, true, false]
+    );
+
+    step(`${kind}: 1 deletes them, and reads the deleted list`);
+    for (const id of ids) await call({ id }, 'delete');
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    const deletedAt = [now - 3 * 3_600_000, now - 3_600_000, now - 2 * 3_600_000];
+    await shape.rows("SET time_zone = '+00:00'");
+    try {
+      for (const [i, id] of ids.entries()) {
+        await shape.rows('UPDATE `mica_notes` SET `updated_at` = FROM_UNIXTIME(?) WHERE `id` = ?', [
+          deletedAt[i] / 1000,
+          id
+        ]);
+      }
+    } finally {
+      await shape.rows('SET time_zone = ?', [adminZone]);
+    }
+    const deleted = await call({}, 'getDeleted');
+    if (!Array.isArray(deleted)) throw new Error(`getDeleted failed: ${JSON.stringify(deleted)}`);
+    const mine = deleted.filter((row) => ids.includes(row.id));
+    check(
+      `${kind}: getDeleted (findDeleted) orders by the instant, newest first, and answers it`,
+      mine.map((row) => [row.id, row.updated_at, row.created_at]),
+      [1, 2, 0].map((i) => [ids[i], deletedAt[i], seeds[i]])
+    );
+  } finally {
+    await shape.oxSession('SET time_zone = ?', [oxZone]);
+    if (processZone === undefined) delete process.env.TZ;
+    else process.env.TZ = processZone;
+  }
+};
+
+/**
+ * MICA-512 part 2: the hand-written reads, end to end through their handlers, under the same two
+ * zones as `runInstants`. The inbox (`conversations:get`, `findForPhone` and the members read): a
+ * thread's newest message in the fall-back hour, its own times, a NULL `archived_at` and `left_at`
+ * that stay null, and an archive that reads back as a number. A Blabber DM thread
+ * (`dms:get`): a `timestamp` `read_at`, null until read and an instant after. And the shade's
+ * notifications, whose `read_at` is a varchar: it comes back as the stored string, untouched.
+ */
+const runInstantsInbox = async (shape, { A, B, D }) => {
+  const { kind } = shape;
+  const call = (src, service, action, data) => {
+    shape.bundle().__resetRateLimits();
+    return shape.call(src, service, action, data);
+  };
+  const FALL_CEST = Date.UTC(2026, 9, 25, 0, 30);
+  const FALL_CET = Date.UTC(2026, 9, 25, 1, 30);
+  const OPENED = Date.UTC(2026, 9, 24, 22, 0);
+  const near = (value) => typeof value === 'number' && Math.abs(value - Date.now()) < 60_000;
+  const inUtc = async (work) => {
+    const [{ tz }] = await shape.rows('SELECT @@session.time_zone AS tz');
+    await shape.rows("SET time_zone = '+00:00'");
+    try {
+      return await work();
+    } finally {
+      await shape.rows('SET time_zone = ?', [tz]);
+    }
+  };
+  const seed = async (sql, params) => {
+    const changed = await shape.rows(sql, params);
+    if (changed.affectedRows !== 1) throw new Error(`seeding changed nothing: ${sql} ${params}`);
+  };
+
+  step(`${kind}: 1 opens a group thread and writes twice in it; 2 sends 4 a Blabber DM`);
+  const others = [await shape.numberOf(PEOPLE[2]), await shape.numberOf(PEOPLE[4])];
+  const thread = await call(A, 'conversations', 'create', { participants: others });
+  if (!(thread?.id > 0)) throw new Error(`the thread was not created: ${JSON.stringify(thread)}`);
+  for (const text of ['first', 'second']) {
+    const sent = await call(A, 'messages', 'send', { conversation_id: thread.id, message: text });
+    if (!sent || sent.error !== undefined || sent.ok === false) {
+      throw new Error(`a text was not sent: ${JSON.stringify(sent)}`);
+    }
+  }
+  const account = async (src, handle) =>
+    (await call(src, 'accounts', 'mine', { app: 'blabber' }))?.rows?.[0] ??
+    (await call(src, 'accounts', 'create', { app: 'blabber', handle }));
+  const b = await account(B, `ib_${kind}`);
+  const d = await account(D, `id_${kind}`);
+  if (!(b?.id > 0 && d?.id > 0)) throw new Error(`no Blabber accounts: ${JSON.stringify([b, d])}`);
+  const [{ top }] = await shape.rows(
+    'SELECT COALESCE(MAX(`id`), 0) AS top FROM `mica_notifications`'
+  );
+  const dm = await call(B, 'dms', 'send', {
+    app: 'blabber',
+    account_id: b.id,
+    peer_account_id: d.id,
+    body: 'MICA-512'
+  });
+  if (!(dm?.id > 0)) throw new Error(`the DM was not sent: ${JSON.stringify(dm)}`);
+  await shape.settle();
+
+  const messageIds = (
+    await shape.rows('SELECT `id` FROM `mica_messages` WHERE `conversation_id` = ? ORDER BY `id`', [
+      thread.id
+    ])
+  ).map((r) => r.id);
+  if (messageIds.length !== 2) throw new Error(`the thread holds ${messageIds.length} texts`);
+  await inUtc(async () => {
+    await seed('UPDATE `mica_messages` SET `created_at` = FROM_UNIXTIME(?) WHERE `id` = ?', [
+      FALL_CEST / 1000,
+      messageIds[0]
+    ]);
+    await seed('UPDATE `mica_messages` SET `created_at` = FROM_UNIXTIME(?) WHERE `id` = ?', [
+      FALL_CET / 1000,
+      messageIds[1]
+    ]);
+    await seed(
+      'UPDATE `mica_messages_conversations` SET `created_at` = FROM_UNIXTIME(?), `updated_at` = FROM_UNIXTIME(?) WHERE `id` = ?',
+      [OPENED / 1000, FALL_CET / 1000, thread.id]
+    );
+    await seed('UPDATE `mica_blabber_dms` SET `created_at` = FROM_UNIXTIME(?) WHERE `id` = ?', [
+      FALL_CEST / 1000,
+      dm.id
+    ]);
+  });
+
+  const [{ tz: oxZone }] = await shape.oxSession('SELECT @@session.time_zone AS tz');
+  const processZone = process.env.TZ;
+  await shape.oxSession('SET time_zone = ?', [INBOX_ZONE]);
+  process.env.TZ = PROCESS_ZONE;
+  try {
+    const [zones] = await shape.oxSession('SELECT @@session.time_zone AS tz');
+    check(
+      `${kind}: the session is on ${INBOX_ZONE} and the process on ${PROCESS_ZONE}`,
+      [zones.tz, Intl.DateTimeFormat().resolvedOptions().timeZone],
+      [INBOX_ZONE, PROCESS_ZONE]
+    );
+
+    /** 1's row for the thread, walking the inbox until it turns up. */
+    const inboxRow = async () => {
+      let cursor = null;
+      for (let pages = 0; pages < 50; pages += 1) {
+        const page = await call(A, 'conversations', 'get', { limit: 50, cursor });
+        if (!Array.isArray(page?.rows)) throw new Error(`a page failed: ${JSON.stringify(page)}`);
+        const row = page.rows.find((r) => r.id === thread.id);
+        if (row || !page.nextCursor) return row;
+        cursor = page.nextCursor;
+      }
+      throw new Error('the inbox never ended');
+    };
+
+    step(`${kind}: 1 reads the inbox`);
+    const row = await inboxRow();
+    check(
+      `${kind}: the thread's newest text is the later of the two in the fall-back hour, exactly`,
+      // `last_message_time` is read as an instant and answered as the preview's `created_at`.
+      row?.last_message?.created_at,
+      FALL_CET
+    );
+    check(
+      `${kind}: the thread's own created_at and updated_at are its instants`,
+      [row?.created_at, row?.updated_at],
+      [OPENED, FALL_CET]
+    );
+    check(`${kind}: an unarchived thread's archived_at is null, not 0`, row?.archived_at, null);
+    check(
+      `${kind}: every live member's left_at is null, and each joined at an instant`,
+      (row?.participants ?? []).map((p) => [p.left_at, typeof p.created_at]),
+      [0, 1, 2].map(() => [null, 'number'])
+    );
+    await call(A, 'conversations', 'archive', { id: thread.id, status: 'archived' });
+    check(
+      `${kind}: once archived, archived_at reads back as now`,
+      near((await inboxRow())?.archived_at),
+      true
+    );
+
+    step(`${kind}: 4 reads 2's DM, before and after marking it read`);
+    const thread4 = async () =>
+      (
+        await call(D, 'dms', 'get', { app: 'blabber', account_id: d.id, peer_account_id: b.id })
+      )?.rows?.find((r) => r.id === dm.id);
+    const unread = await thread4();
+    check(
+      `${kind}: the DM's created_at is its instant, and its timestamp read_at is null`,
+      [unread?.created_at, unread?.read_at],
+      [FALL_CEST, null]
+    );
+    await call(D, 'dms', 'read', { app: 'blabber', account_id: d.id, peer_account_id: b.id });
+    check(`${kind}: once read, read_at reads back as now`, near((await thread4())?.read_at), true);
+
+    step(`${kind}: 4 marks the DM's notification read`);
+    const notice = (
+      await shape.rows(
+        'SELECT `id` FROM `mica_notifications` WHERE `id` > ? AND `citizenid` = ? ORDER BY `id`',
+        [top, shape.citizenOf(PEOPLE[4])]
+      )
+    ).map((r) => r.id);
+    if (notice.length !== 1) throw new Error(`the DM left ${notice.length} notifications for 4`);
+    await call(D, 'notifications', 'markAsRead', { ids: notice });
+    const shade = await call(D, 'notifications', 'getShadeNotifications', {});
+    const [{ stored }] = await shape.rows(
+      'SELECT `read_at` AS stored FROM `mica_notifications` WHERE `id` = ?',
+      notice
+    );
+    const read = (Array.isArray(shade) ? shade : []).find((n) => n.id === notice[0])?.read_at;
+    check(
+      `${kind}: the varchar read_at comes back as the stored string, untouched`,
+      [typeof stored, read],
+      ['string', stored]
+    );
+  } finally {
+    await shape.oxSession('SET time_zone = ?', [oxZone]);
+    if (processZone === undefined) delete process.env.TZ;
+    else process.env.TZ = processZone;
+  }
+};
+
 /* ------------------------------------------------------------------ inbox paging */
 
 /** Epoch seconds of a UTC `YYYY-MM-DDTHH:MM:SS`. */
@@ -3531,6 +3939,10 @@ const runShape = async (db, kind) => {
     await quiet(shape, () =>
       flow(shape, 'unreachableTarget', () => runUnreachableTarget(shape, numbers, live))
     );
+    // Held to the whole list of what each confiscation sent, so paused as the flow above is.
+    await quiet(shape, () =>
+      flow(shape, 'confiscatedCall', () => runConfiscatedCall(shape, numbers, live))
+    );
     await flow(shape, 'lineCall', () => runLineCall(shape, numbers, live));
     await flow(shape, 'lineText', () => runLineText(shape, numbers, live));
     await flow(shape, 'sendMessage', () => runSendMessage(shape, numbers, live));
@@ -3543,6 +3955,8 @@ const runShape = async (db, kind) => {
     await flow(shape, 'privacy', () => runPrivacy(shape, live));
     await flow(shape, 'leftThread', () => runLeftThread(shape, live));
     await flow(shape, 'inboxPaging', () => runInboxPaging(shape, live));
+    await flow(shape, 'instants', () => runInstants(shape, live));
+    await flow(shape, 'instantsInbox', () => runInstantsInbox(shape, live));
     /*
      * The matrix diffs every table around each attack, so no wall-clock tick may write while it
      * runs: Hodlr's 30 s price snapshot landed between two snapshots once and read as

@@ -7,6 +7,7 @@ import { Database } from '../lib/Database';
 import { joinedMedia } from '../lib/media/joined';
 import { openRow, openRows } from '../lib/contentCipher';
 import type { Message } from '@mica/shared/types';
+import { instantAs } from '../lib/instants';
 
 /**
  * A message as the server holds it (MICA-339): the wire `Message` without the two answers worked
@@ -152,7 +153,8 @@ export class MessageRepository extends SchemaRepository<MessageRow> {
     const fetched = openRows(
       'mica_messages',
       await Database.query<LineMessageRow[]>(
-        `SELECT m.id, m.conversation_id, m.citizenid, m.message, m.external_sender, m.created_at,
+        `SELECT m.id, m.conversation_id, m.citizenid, m.message, m.external_sender,
+                ${instantAs('m.created_at')},
                 EXISTS (SELECT 1 FROM mica_messages_attachments a
                           JOIN mica_media p ON p.id = a.photo_id AND p.status NOT IN ('moderated', 'expired', 'erased')
                          WHERE a.message_id = m.id)
@@ -233,7 +235,8 @@ export class MessageRepository extends SchemaRepository<MessageRow> {
     const fetched = openRows(
       'mica_messages',
       await Database.query<MessageRow[]>(
-        `SELECT m.*, (m.updated_at > m.created_at) AS edited,
+        `SELECT m.*, ${instantAs('m.created_at')}, ${instantAs('m.updated_at')},
+                (m.updated_at > m.created_at) AS edited,
                 CASE WHEN m.external_sender IS NULL THEN (
                   SELECT MIN(p.id) FROM mica_messages_participants p
                    WHERE p.conversation_id = m.conversation_id

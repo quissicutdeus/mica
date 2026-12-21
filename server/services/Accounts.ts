@@ -16,6 +16,7 @@ import { accountsContract } from '@mica/shared/contracts/accounts';
 import { buildDeepLink } from '@mica/shared/deepLink';
 import { isInlineImage } from '@mica/shared/imageSource';
 import { encryptedColumnsOf, openRows } from '../lib/contentCipher';
+import { columnList, instantAs } from '../lib/instants';
 
 /**
  * Social identities, shared by every social app.
@@ -135,8 +136,7 @@ export class AccountRepository extends SchemaRepository<Account> {
       bound.push(page.cursor);
     }
 
-    const selection = selected ? selected.map((column) => `\`${column}\``).join(', ') : '*';
-    let query = `SELECT ${selection} FROM \`${this.tableName}\` WHERE ${conditions.join(' AND ')}`;
+    let query = `SELECT ${this.selectList(selected ?? undefined)} FROM \`${this.tableName}\` WHERE ${conditions.join(' AND ')}`;
     if (page) {
       query += ' ORDER BY `id` DESC';
       if (page.limit !== undefined) {
@@ -645,7 +645,7 @@ app.registerEvent('mine', async (source, cbId, data, citizenid) => {
   const appId = data.app;
 
   const rows = await Database.query<Account[]>(
-    `SELECT * FROM \`mica_accounts\`
+    `SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')} FROM \`mica_accounts\`
      WHERE \`citizenid\` = ? AND \`app\` = ? AND \`status\` = 'active'
      ORDER BY \`id\` ASC`,
     [citizenid, appId]
@@ -1194,7 +1194,7 @@ const followList = async (
    * cannot be added to it by a payload — on a follower list it would correlate every alt in the
    * graph back to its owner, which is precisely what the projection rule exists to prevent (§10).
    */
-  const projection = accounts.resolved.publicColumns.map((column) => `a.\`${column}\``).join(', ');
+  const projection = columnList(accounts.resolved, accounts.resolved.publicColumns, 'a');
   const cursorClause = cursor === null ? '' : ' AND f.`id` < ?';
 
   /**
@@ -1251,7 +1251,7 @@ app.registerEvent('search', async (source, cbId, data) => {
   // Not a directory for an unlisted app: an id is reached some other way, or not at all.
   if (!isListed(appId)) return { rows: [], nextCursor: null };
 
-  const projection = accounts.resolved.publicColumns.map((column) => `\`${column}\``).join(', ');
+  const projection = columnList(accounts.resolved, accounts.resolved.publicColumns);
   const cursorClause = cursor === null ? '' : ' AND `id` < ?';
   const like = `%${q}%`;
 
@@ -1295,7 +1295,7 @@ export async function ownedAccount(
   }
 
   return await Database.single<Account>(
-    `SELECT * FROM \`mica_accounts\`
+    `SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')} FROM \`mica_accounts\`
      WHERE \`id\` = ? AND \`citizenid\` = ? AND \`app\` = ? AND \`status\` = 'active'
      LIMIT 1`,
     [id, citizenid, appId]

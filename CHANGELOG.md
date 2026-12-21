@@ -1624,6 +1624,14 @@ export instead, which authenticates its caller.
 
 ### Fixed
 
+**Times are read as the moment they were stored, whatever the zones
+(MICA-512).** When the database session and the server process ran in different
+time zones, every time micaOS read back (a message, a post, a note, a call) came
+out shifted by the gap, and in the hour a clock falls back two different moments
+read as one. Each time is now read as its exact instant. Nothing stored changes,
+and there is nothing to do on the server; a server whose two zones already
+matched sees no difference.
+
 **Taking a phone away ends its call (MICA-477).** Confiscating a phone, by the
 `SetPhoneEnabled` export or by the item leaving the player's inventory, used to
 leave a ringing or connected call up, voice and all. It now hangs the call up

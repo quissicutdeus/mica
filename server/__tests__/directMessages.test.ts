@@ -39,6 +39,7 @@ import {
 import '../services/Blabber';
 import { registerOwnerDeletionRecorder } from '../lib/moderation';
 import { NOT_HELD_REPLY, refusePhone } from './phoneStub';
+import { instantsAsWord } from './instantSql';
 
 const MY_ACCOUNT = { id: 1, citizenid: 'CIT_A', app: 'blabber', handle: 'ada', status: 'active' };
 const PEER = { id: 2, citizenid: 'CIT_B', handle: 'nightowl' };
@@ -305,7 +306,7 @@ describe('who is behind an account (MICA-339)', () => {
     await call('get', { app: 'blabber', account_id: 1, peer_account_id: 2 });
 
     const sql = String(dbMock.query.mock.calls[0][0]);
-    expect(sql).not.toContain('*');
+    expect(instantsAsWord(sql)).not.toContain('*');
     expect(sql).toContain('`citizenid`, `from_account`, `to_account`, `body`');
   });
 
@@ -330,7 +331,7 @@ describe('who is behind an account (MICA-339)', () => {
     const reply = await call('threads', { app: 'blabber' });
 
     const sql = String(dbMock.query.mock.calls[2][0]);
-    expect(sql).not.toContain('*');
+    expect(instantsAsWord(sql)).not.toContain('*');
     expect(sql).toContain('`citizenid`, `from_account`, `to_account`, `body`');
     expect(reply[0].last).not.toHaveProperty('citizenid');
     expect(reply[0].last).toMatchObject({ id: 9, body: 'hi' });

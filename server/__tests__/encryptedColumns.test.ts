@@ -74,6 +74,7 @@ import { liveChannelByCode } from '../services/Darkchat';
 import { MESSAGE_BODY_MAX } from '@mica/shared/contracts/messages';
 import { MAIL_CONTENT_MAX } from '@mica/shared/contracts/mail';
 import { versionedWrites, type VersionedCall } from './versionedWrites';
+import { withoutInstants } from './instantSql';
 
 /** The versioned writes this test made (MICA-430). */
 let versionCalls: VersionedCall[] = [];
@@ -1109,7 +1110,9 @@ describe('Messages (mica_messages.message)', () => {
       if (sql.startsWith('SELECT `citizenid`, `conversation_id`')) {
         return selectedFrom(sql, stored);
       }
-      if (sql.startsWith('SELECT * FROM `mica_messages`')) return selectedFrom(sql, stored);
+      if (withoutInstants(sql).startsWith('SELECT * FROM `mica_messages`')) {
+        return selectedFrom(sql, stored);
+      }
       return null;
     };
 

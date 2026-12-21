@@ -9,6 +9,7 @@ import { Database } from '../lib/Database';
 import { AuditLogger } from '../lib/AuditLogger';
 import { onCharacterDeleted } from '../lib/shell';
 import { lockscreenContract } from '@mica/shared/contracts/lockscreen';
+import { instantAs } from '../lib/instants';
 
 /**
  * The lock screen's passcode (MICA-60): display state, not a security boundary. Nothing
@@ -28,7 +29,7 @@ import { lockscreenContract } from '@mica/shared/contracts/lockscreen';
 export class LockscreenRepository extends SchemaRepository<LockscreenRow> {
   async findForPhone(citizenid: string, deviceId: string): Promise<LockscreenRow | null> {
     return await Database.single<LockscreenRow>(
-      `SELECT * FROM mica_lockscreen WHERE citizenid = ? AND device_id = ? AND status = 'active'`,
+      `SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')} FROM mica_lockscreen WHERE citizenid = ? AND device_id = ? AND status = 'active'`,
       [citizenid, deviceId]
     );
   }

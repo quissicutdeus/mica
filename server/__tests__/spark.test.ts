@@ -95,6 +95,7 @@ import { REPORTABLE } from '../lib/moderation';
 import { __resetRateLimits } from '../lib/rateLimit';
 import { NOT_HELD_REPLY, installTestPhone, refusePhone } from './phoneStub';
 import { versionedWrites, type VersionedCall } from './versionedWrites';
+import { withoutInstants } from './instantSql';
 
 /** The versioned writes this test made (MICA-430). */
 let versionCalls: VersionedCall[] = [];
@@ -221,7 +222,7 @@ const install = () => {
       );
       return s ? { 1: 1 } : null;
     }
-    if (sql.startsWith('SELECT * FROM `mica_media` WHERE `id` = ?')) {
+    if (withoutInstants(sql).startsWith('SELECT * FROM `mica_media` WHERE `id` = ?')) {
       const m = w.media.find((x) => x.id === params[0] && x.citizenid === params[1]);
       return m ? { ...m } : null;
     }

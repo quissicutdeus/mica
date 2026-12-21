@@ -71,6 +71,7 @@ import { __resetRateLimits } from '../lib/rateLimit';
 import { isReactableTable } from '../lib/reactions';
 import { isReportableTable } from '../lib/moderation';
 import { versionedWrites } from './versionedWrites';
+import { withoutInstants } from './instantSql';
 
 type AnyRow = Record<string, any>;
 
@@ -193,7 +194,11 @@ beforeEach(() => {
     if (sql.includes('FROM `mica_account_blocks`')) {
       return blocked(params[0] as number, params[1] as number) ? { id: 1 } : null;
     }
-    if (sql.startsWith('SELECT * FROM `mica_media` WHERE `id` = ? AND `citizenid` = ?')) {
+    if (
+      withoutInstants(sql).startsWith(
+        'SELECT * FROM `mica_media` WHERE `id` = ? AND `citizenid` = ?'
+      )
+    ) {
       return w.media.find((m) => m.id === params[0] && m.citizenid === params[1]) ?? null;
     }
     if (sql.includes('FROM `mica_glimpse` WHERE `id` = ?')) {

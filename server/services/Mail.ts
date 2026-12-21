@@ -15,6 +15,7 @@ import { buildDeepLink } from '@mica/shared/deepLink';
 import { notificationFailureReason } from './Notifications';
 import { who } from '../lib/who';
 import { withoutOwnerKeys } from '../lib/replyShape';
+import { instantAs } from '../lib/instants';
 
 /**
  * Mail: `read: 'owner'`, `write: 'server'`.
@@ -46,7 +47,8 @@ class MailRepository extends SchemaRepository<Mail> {
    */
   async findAllByCitizenId(citizenid: string): Promise<Mail[]> {
     const query = `
-            SELECT * FROM \`mica_mail\`
+            SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')}
+            FROM \`mica_mail\`
             WHERE \`citizenid\` = ? AND \`status\` NOT IN ('deleted', 'erased', 'expired')
             ORDER BY \`created_at\` DESC
         `;

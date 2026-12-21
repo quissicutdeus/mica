@@ -94,7 +94,7 @@ const database = () => {
   dbMock.query.mockImplementation(async (raw: string, params: unknown[] = []) => {
     const sql = raw.replace(/\s+/g, ' ');
     if (sql.includes('information_schema')) return [{ n: 1 }];
-    if (sql.startsWith('SELECT m.`id` AS `id`, TIMESTAMPDIFF')) {
+    if (sql.startsWith('SELECT m.`id` AS `id`, UNIX_TIMESTAMP() - ')) {
       return [{ id: 'retention:mica_media:1d', age: 3 * 24 * 60 * 60 }];
     }
     if (sql.startsWith('SELECT t.`id` FROM `mica_media` t')) return [{ id: 1 }, { id: 2 }];

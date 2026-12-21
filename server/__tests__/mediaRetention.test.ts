@@ -120,7 +120,7 @@ const withConvars = (values: Record<string, number | string> = {}) => {
  */
 const retentionBookkeeping = (text: string): unknown => {
   if (text.includes('information_schema.')) return [{ n: 1 }];
-  if (text.startsWith('SELECT m.`id` AS `id`, TIMESTAMPDIFF')) {
+  if (text.startsWith('SELECT m.`id` AS `id`, UNIX_TIMESTAMP() - ')) {
     return [{ id: 'retention:mica_media:1d', age: 2 * 24 * 60 * 60 }];
   }
   return undefined;

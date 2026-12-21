@@ -35,6 +35,7 @@ import {
   type ServiceDefinition
 } from '../lib/defineService';
 import { toCreateTableSql, toChildTableSql, toSqlFile } from '../lib/schemaSql';
+import { withoutInstants } from './instantSql';
 
 const notesDefinition: ServiceDefinition = {
   id: 'notes',
@@ -360,8 +361,8 @@ describe('private columns and the list projection', () => {
 
   it('leaves a table with nothing private selecting exactly what it always did', async () => {
     // The property that keeps this change additive. Every other service passes no
-    // projection at all, so `findAll` emits the byte-identical `SELECT *` that several
-    // repositoryFactory subclasses and Repository.test.ts's exact query strings rely on.
+    // projection at all, so `findAll` emits the same `SELECT *` (each time column re-read as
+    // an instant after it, MICA-512) that several repositoryFactory subclasses rely on.
     const resolved = resolveAppSchema(notesDefinition);
     expect(resolved.listColumns).toEqual(resolved.columns);
 
@@ -370,7 +371,7 @@ describe('private columns and the list projection', () => {
     dbMock.query.mockResolvedValue([]);
     await repo.findAll({} as any);
 
-    expect(String(dbMock.query.mock.calls[0][0])).toContain('SELECT * FROM');
+    expect(withoutInstants(String(dbMock.query.mock.calls[0][0]))).toContain('SELECT * FROM');
   });
 
   it('is a read projection and not a write rule — a private column stays writable', () => {

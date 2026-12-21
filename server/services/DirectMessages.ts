@@ -22,6 +22,7 @@ import { dmsContract } from '@mica/shared/contracts/dms';
 import { OPEN_REPORT, parseRetentionDays, registerRetention } from '../lib/contentRetention';
 import { recordOwnerDeletion } from '../lib/moderation';
 import { traceOf } from '../lib/sqlErrors';
+import { instantAs } from '../lib/instants';
 
 /**
  * Direct messages between two accounts on the shared identity layer, for **any** social app
@@ -385,8 +386,9 @@ app.registerEvent('get', async (source, cbId, data, citizenid) => {
   const rows = openRows(
     directMessages.resolved.table,
     await Database.query<DirectMessage[]>(
-      `SELECT \`id\`, \`citizenid\`, \`from_account\`, \`to_account\`, \`body\`, \`read_at\`,
-              \`status\`, \`created_at\`, \`updated_at\`
+      `SELECT \`id\`, \`citizenid\`, \`from_account\`, \`to_account\`, \`body\`,
+              ${instantAs('read_at')}, \`status\`, ${instantAs('created_at')},
+              ${instantAs('updated_at')}
        FROM \`mica_blabber_dms\`
        WHERE ((\`from_account\` = ? AND \`to_account\` = ?)
           OR (\`from_account\` = ? AND \`to_account\` = ?))
@@ -441,8 +443,9 @@ app.registerEvent('threads', async (source, cbId, data, citizenid) => {
   const messages = openRows(
     directMessages.resolved.table,
     await Database.query<DirectMessage[]>(
-      `SELECT \`id\`, \`citizenid\`, \`from_account\`, \`to_account\`, \`body\`, \`read_at\`,
-              \`status\`, \`created_at\`, \`updated_at\`
+      `SELECT \`id\`, \`citizenid\`, \`from_account\`, \`to_account\`, \`body\`,
+              ${instantAs('read_at')}, \`status\`, ${instantAs('created_at')},
+              ${instantAs('updated_at')}
        FROM \`mica_blabber_dms\` WHERE \`id\` IN (${lastIds.map(() => '?').join(', ')})`,
       lastIds
     )

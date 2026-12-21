@@ -9,6 +9,7 @@ import { Database } from '../lib/Database';
 import { PhoneSetting } from '@mica/shared/types';
 import { settingsContract } from '@mica/shared/contracts/settings';
 import { onPlayerLoaded } from '../lib/shell';
+import { instantAs } from '../lib/instants';
 
 /**
  * Every preference the phone holds, owned by a citizenid.
@@ -34,7 +35,7 @@ export class SettingsRepository extends SchemaRepository<PhoneSetting> {
    */
   async findAllForPlayer(citizenid: string, deviceId: string): Promise<PhoneSetting[]> {
     return await Database.query<PhoneSetting[]>(
-      `SELECT * FROM mica_settings WHERE citizenid = ? AND device_id = ? AND status = 'active'`,
+      `SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')} FROM mica_settings WHERE citizenid = ? AND device_id = ? AND status = 'active'`,
       [citizenid, deviceId]
     );
   }

@@ -13,6 +13,7 @@ import { phoneForCitizen } from '../lib/deviceIdentity';
 import { reasonOf, traceOf } from '../lib/sqlErrors';
 import { who } from '../lib/who';
 import { openRows, sealRow, storablePlaintext } from '../lib/contentCipher';
+import { instantAs } from '../lib/instants';
 
 const TABLE = 'mica_notifications';
 /** The plaintext bounds, in characters; the columns are as wide as these sealed. */
@@ -116,7 +117,7 @@ export class NotificationsRepository extends SchemaRepository<NotificationItem> 
     return openRows(
       TABLE,
       await Database.query<NotificationItem[]>(
-        `SELECT * FROM mica_notifications
+        `SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')} FROM mica_notifications
          WHERE citizenid = ? AND device_id = ? AND cleared_at IS NULL AND status = 'active'
          ORDER BY id DESC LIMIT ?`,
         [citizenid, deviceId, limit]
@@ -132,7 +133,7 @@ export class NotificationsRepository extends SchemaRepository<NotificationItem> 
     return openRows(
       TABLE,
       await Database.query<NotificationItem[]>(
-        `SELECT * FROM mica_notifications
+        `SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')} FROM mica_notifications
          WHERE citizenid = ? AND device_id = ? AND cleared_at IS NOT NULL AND status = 'active'
          ORDER BY cleared_at DESC LIMIT ?`,
         [citizenid, deviceId, limit]

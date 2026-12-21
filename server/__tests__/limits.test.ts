@@ -18,6 +18,7 @@ vi.mock('../lib/Database', () => ({ Database: dbMock }));
 import { Repository } from '../lib/Repository';
 import { resolveAppSchema, buildRepository } from '../lib/defineService';
 import { allow, forgetSource, __setRateLimitClock, __resetRateLimits } from '../lib/rateLimit';
+import { withoutInstants } from './instantSql';
 
 /**
  * Abuse controls at the one chokepoint every app already passes through.
@@ -314,7 +315,7 @@ describe('public projection', () => {
 
     await repo.findAll({ citizenid: 'CIT_A' } as never);
 
-    expect(String(dbMock.query.mock.calls[0][0])).toContain('SELECT * FROM');
+    expect(withoutInstants(String(dbMock.query.mock.calls[0][0]))).toContain('SELECT * FROM');
   });
 });
 

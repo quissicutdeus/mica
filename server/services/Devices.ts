@@ -90,7 +90,7 @@ class DeviceRepository extends SchemaRepository<DeviceRow> {
     // `*`, never a column list: a database `micaschema apply` has not given `setup_pending` yet
     // (MICA-335) must still answer, its rows reading as set up, as `DeviceRow` says they do.
     return await Database.query<DeviceRow[]>(
-      `SELECT * FROM \`${this.tableName}\` ` +
+      `SELECT ${this.selectList()} FROM \`${this.tableName}\` ` +
         "WHERE `citizenid` = ? AND `kind` = ? AND `status` = 'active' " +
         'ORDER BY `updated_at` DESC, `id` DESC',
       [citizenid, kind]

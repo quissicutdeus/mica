@@ -18,6 +18,7 @@ import { numberOfPhone } from '../lib/phoneNumbers';
 import { syncNumber } from './PhoneNumbers';
 import { traceOf } from '../lib/sqlErrors';
 import { who } from '../lib/who';
+import { columnList, instantAs } from '../lib/instants';
 
 /**
  * Marketplace: a gray-market listings feed.
@@ -229,7 +230,7 @@ app.requirePhoneFor('create');
  */
 app.registerEvent('view', async (source, cbId, data, citizenid) => {
   const id = data.id;
-  const projection = marketplace.resolved.publicColumns.map((c) => `\`${c}\``).join(', ');
+  const projection = columnList(marketplace.resolved, marketplace.resolved.publicColumns);
   const row = await Database.single<any>(
     `SELECT ${projection} FROM \`mica_marketplace\` WHERE \`id\` = ? AND \`status\` = 'active'`,
     [id]
@@ -255,7 +256,7 @@ app.registerEvent('view', async (source, cbId, data, citizenid) => {
 
 app.registerEvent('feed', async (source, cbId, data) => {
   const { limit, cursor } = pageBounds(data, paging);
-  const projection = marketplace.resolved.publicColumns.map((c) => `\`${c}\``).join(', ');
+  const projection = columnList(marketplace.resolved, marketplace.resolved.publicColumns);
   const cursorClause = cursor === null ? '' : ' AND `id` < ?';
 
   const params: unknown[] = [];
@@ -281,7 +282,7 @@ app.registerEvent('feed', async (source, cbId, data) => {
 app.registerEvent('search', async (source, cbId, data) => {
   const q = data.q;
   const { limit, cursor } = pageBounds(data, paging);
-  const projection = marketplace.resolved.publicColumns.map((c) => `\`${c}\``).join(', ');
+  const projection = columnList(marketplace.resolved, marketplace.resolved.publicColumns);
   const cursorClause = cursor === null ? '' : ' AND `id` < ?';
   const like = `%${q}%`;
 
@@ -315,7 +316,7 @@ app.registerEvent('mine', async (source, cbId, data, citizenid) => {
   params.push(limit + 1);
 
   const rows = await Database.query<any[]>(
-    `SELECT * FROM \`mica_marketplace\`
+    `SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')} FROM \`mica_marketplace\`
      WHERE \`citizenid\` = ?${cursorClause}
      ORDER BY \`id\` DESC
      LIMIT ?`,

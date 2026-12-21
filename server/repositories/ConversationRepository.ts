@@ -18,6 +18,7 @@ import { recencyEpoch, recencyTime, type RecencyCursor } from '../lib/payload';
 import { PHONE_NUMBERS_TABLE } from '../lib/phoneNumbers';
 import { isDuplicateKey } from '../lib/sqlErrors';
 import { versionContext, writeVersioned } from '../lib/versions';
+import { instantAs } from '../lib/instants';
 
 /**
  * A conversation as the server holds it — the row, not what a phone is shown (MICA-339).
@@ -791,7 +792,9 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
   /** A thread's live members, each with the number on its phone (`PARTICIPANT_NUMBER`). */
   async findParticipants(conversationId: number): Promise<ParticipantRow[]> {
     const query = `
-            SELECT p.*, ${PARTICIPANT_NUMBER}
+            SELECT p.*, ${instantAs('p.last_read')}, ${instantAs('p.created_at')}, ${instantAs('p.left_at')},
+                   ${instantAs('p.archived_at')}, ${instantAs('p.updated_at')},
+                   ${PARTICIPANT_NUMBER}
             FROM mica_messages_participants p
             WHERE p.conversation_id = ? AND p.left_at IS NULL
         `;
@@ -862,7 +865,9 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
 
     const placeholders = ids.map(() => '?').join(', ');
     const query = `
-            SELECT p.*, ${PARTICIPANT_NUMBER}
+            SELECT p.*, ${instantAs('p.last_read')}, ${instantAs('p.created_at')}, ${instantAs('p.left_at')},
+                   ${instantAs('p.archived_at')}, ${instantAs('p.updated_at')},
+                   ${PARTICIPANT_NUMBER}
             FROM \`mica_messages_participants\` p
             WHERE p.\`conversation_id\` IN (${placeholders}) AND p.\`left_at\` IS NULL
         `;
@@ -956,7 +961,7 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
     // the preview read live rows only, as the thread does: a text an admin took down
     // (`moderated`) neither counts as unread nor previews (MICA-426).
     const query = `
-            SELECT c.*,
+            SELECT c.*, ${instantAs('c.created_at')}, ${instantAs('c.updated_at')},
             ${sortKey} as inbox_recency,
             (SELECT COUNT(*) FROM mica_messages unread
                 WHERE unread.conversation_id = c.id
@@ -964,10 +969,10 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
                 AND (unread.citizenid <> me.citizenid OR unread.external_sender IS NOT NULL)
                 AND unread.created_at > me.last_read) as unread_count,
             m.message as last_message_text,
-            m.created_at as last_message_time,
+            ${instantAs('m.created_at', 'last_message_time')},
             m.citizenid as last_message_sender,
             m.external_sender as last_message_external,
-            me.archived_at as archived_at
+            ${instantAs('me.archived_at', 'archived_at')}
             FROM mica_messages_conversations c
             JOIN mica_messages_participants me
                 ON me.conversation_id = c.id
@@ -1152,7 +1157,7 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
     const rows = openRows(
       'mica_messages_conversations',
       await Database.query<ConversationRow[]>(
-        `SELECT c.*
+        `SELECT c.*, ${instantAs('c.created_at')}, ${instantAs('c.updated_at')}
            FROM mica_messages_conversations c
           WHERE c.is_group = 0 AND c.status = 'active'
             AND ((c.participant_a = ? AND c.participant_b = ?)
@@ -1207,7 +1212,7 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
   async findLineThreads(externalKey: string, limit: number): Promise<LineThreadRow[]> {
     const rows = await Database.query<LineThreadRow[]>(
       `SELECT m.conversation_id, n.number AS from_number,
-              m.id, m.citizenid, m.message, m.external_sender, m.created_at
+              m.id, m.citizenid, m.message, m.external_sender, ${instantAs('m.created_at')}
          FROM mica_messages_conversations c
          JOIN mica_messages m ON m.id = (
               SELECT x.id FROM mica_messages x
@@ -1240,7 +1245,7 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
 
   async findOneToOne(phone1: string, phone2: string): Promise<ConversationRow | null> {
     const query = `
-            SELECT c.*
+            SELECT c.*, ${instantAs('c.created_at')}, ${instantAs('c.updated_at')}
             FROM mica_messages_conversations c
             WHERE c.is_group = 0 AND c.status = 'active'
             AND EXISTS (
