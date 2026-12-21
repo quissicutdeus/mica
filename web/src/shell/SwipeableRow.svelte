@@ -6,6 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { settleFallbackMs } from '../lib/phone/settleFallback';
   import { attachDragGesture, shouldCommitSwipe } from '../lib/phone/pointerDrag';
 
   interface Props {
@@ -71,12 +72,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
    * past) the exit target, or a swipe released almost exactly at 0 can already be resting
    * at the springback target — either way the live drag already painted the value
    * `'exiting'`/`'settling'` sets again, so no transition plays and no event fires. This
-   * timer settles anyway, slightly after the CSS duration would have finished; the
+   * timer settles anyway, slightly after the CSS duration would have finished — the row's
+   * own computed transition plus a margin (`settleFallbackMs`, MICA-509); the
    * `$effect` cleanup cancels it whenever the real `transitionend` handles it first.
    */
   $effect(() => {
     if (phase !== 'exiting' && phase !== 'settling') return;
-    const timeout = setTimeout(settle, 250);
+    const timeout = setTimeout(settle, settleFallbackMs(rowRef));
     return () => clearTimeout(timeout);
   });
 </script>

@@ -10,6 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { get } from 'svelte/store';
   import { fade, fly, focusTrap } from '@mica/sdk';
   import { attachDragGesture } from '../lib/phone/pointerDrag';
+  import { settleFallbackMs } from '../lib/phone/settleFallback';
   import { createSheetClose } from '../lib/phone/sheetDrag';
   import { attachLongPressDrag } from '../lib/phone/longPressDrag';
   import AppIcon from '../../../sdk/ui/AppIcon.svelte';
@@ -198,12 +199,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   });
 
   /** Fallback in case an overshoot drag leaves no `transitionend` to flip this back
-   * (MICA-45) — mirrors `NotificationShade.svelte`'s identical timer. */
+   * (MICA-45) — mirrors `NotificationShade.svelte`'s identical timer, and like it waits
+   * out the drawer's own computed transition (`settleFallbackMs`, MICA-509). */
   $effect(() => {
     if ($drawerDragPhase !== 'settling') return;
     const timeout = setTimeout(() => {
       if (get(drawerDragPhase) === 'settling') drawerDragPhase.set('idle');
-    }, 250);
+    }, settleFallbackMs(drawerElement));
     return () => clearTimeout(timeout);
   });
 

@@ -6,6 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { settleFallbackMs } from '../lib/phone/settleFallback';
   import { attachDragGesture, shouldCommitSwipe } from '../lib/phone/pointerDrag';
 
   interface Props {
@@ -90,7 +91,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
    * fires. This timer settles anyway, cancelled by the real `transitionend` if it wins. */
   $effect(() => {
     if (phase !== 'exiting-x' && phase !== 'exiting-y' && phase !== 'settling') return;
-    const timeout = setTimeout(settle, 250);
+    const timeout = setTimeout(settle, settleFallbackMs(rowRef));
     return () => clearTimeout(timeout);
   });
 </script>

@@ -11,6 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { fade, fly, focusTrap } from '@mica/sdk';
   import * as sdkIcons from '../../../sdk/icons';
   import { attachDragGesture } from '../lib/phone/pointerDrag';
+  import { settleFallbackMs } from '../lib/phone/settleFallback';
   import { createSheetClose } from '../lib/phone/sheetDrag';
   import AirplaneIcon from '../../../sdk/ui/icons/AirplaneIcon.svelte';
   import BluetoothIcon from '../../../sdk/ui/icons/BluetoothIcon.svelte';
@@ -144,12 +145,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     });
   });
 
-  // Same fallback as the shade: an overshoot drag produces no `transitionend`.
+  // Same fallback as the shade: an overshoot drag produces no `transitionend`. It waits out
+  // the sheet's own computed transition, plus a margin (`settleFallbackMs`, MICA-509).
   $effect(() => {
     if ($controlCenterDragPhase !== 'settling') return;
     const timeout = setTimeout(() => {
       if (get(controlCenterDragPhase) === 'settling') controlCenterDragPhase.set('idle');
-    }, 250);
+    }, settleFallbackMs(sheetElement));
     return () => clearTimeout(timeout);
   });
 

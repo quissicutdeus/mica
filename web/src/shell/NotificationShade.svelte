@@ -12,6 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { get } from 'svelte/store';
   import { fade, fly, focusTrap, formatRelativeTime } from '@mica/sdk';
   import { attachDragGesture } from '../lib/phone/pointerDrag';
+  import { settleFallbackMs } from '../lib/phone/settleFallback';
   import { createSheetClose } from '../lib/phone/sheetDrag';
   import {
     groupNotificationsByConversation,
@@ -258,14 +259,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
    * produces no visual transition and therefore no event, so without this the shade got
    * stuck open (or stuck mounted) forever after a fast, full-distance drag. This timer is
    * the fallback: it force-settles to `'idle'` slightly after the CSS duration would have
-   * finished, and is cancelled by the cleanup below whenever the real `transitionend`
-   * fires first (phase changes away from `'settling'`, so this effect reruns).
+   * finished — the shade's own computed transition plus a margin, read rather than copied
+   * from the token (`settleFallbackMs`, MICA-509) — and is cancelled by the cleanup below
+   * whenever the real `transitionend` fires first (phase changes away from `'settling'`, so
+   * this effect reruns).
    */
   $effect(() => {
     if ($shadeDragPhase !== 'settling') return;
     const timeout = setTimeout(() => {
       if (get(shadeDragPhase) === 'settling') shadeDragPhase.set('idle');
-    }, 250);
+    }, settleFallbackMs(shadeElement));
     return () => clearTimeout(timeout);
   });
 

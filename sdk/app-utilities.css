@@ -564,18 +564,6 @@
     border-bottom-style: solid;
   }
 }
-.duration-medium {
-  transition-duration: var(--duration-medium);
-}
-.duration-short {
-  transition-duration: var(--duration-short);
-}
-.ease-emphasized {
-  transition-timing-function: var(--ease-emphasized);
-}
-.ease-standard {
-  transition-timing-function: var(--ease-standard);
-}
 .fill-current {
   fill: currentColor;
 }
@@ -2218,6 +2206,24 @@
   transition-property: transform, opacity;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
   transition-duration: 150ms;
+}
+/* Out of alphabetical order on purpose, and they have to stay here (MICA-509). Every
+   `.transition*` class above sets its own default duration and curve, and a single-class
+   selector ties on specificity, so whichever rule comes later wins. Placed before the
+   transitions, these four never applied: `duration-medium ease-emphasized` beside
+   `transition-transform` ran 150ms on the default curve. `sdk/transitionOrder.test.ts`
+   fails if a duration or easing class ever sorts above a rule that sets a default. */
+.duration-medium {
+  transition-duration: var(--duration-medium);
+}
+.duration-short {
+  transition-duration: var(--duration-short);
+}
+.ease-emphasized {
+  transition-timing-function: var(--ease-emphasized);
+}
+.ease-standard {
+  transition-timing-function: var(--ease-standard);
 }
 .-translate-x-1\/2 {
   transform: translateX(-50%);
