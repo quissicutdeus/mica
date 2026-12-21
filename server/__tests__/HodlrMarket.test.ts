@@ -22,6 +22,20 @@ const { dbMock, rng } = vi.hoisted(() => ({
 
 vi.mock('../lib/Database', () => ({ Database: dbMock }));
 
+/** The sale listener HodlrMarket registers on Marketplace at load (MICA-148), caught here. */
+const sale = vi.hoisted(() => ({
+  listener: null as null | {
+    minListedSeconds: number;
+    wants: () => boolean;
+    sold: (price: number) => void;
+  }
+}));
+vi.mock('../services/Marketplace', () => ({
+  onListingSold: (listener: typeof sale.listener) => {
+    sale.listener = listener;
+  }
+}));
+
 /**
  * `randomBytes`, answering the unit `rng.draw` names, big-endian, as many bytes as asked. A
  * unit of 1 is the largest the bytes can hold, one part in 2^48 under it: the same tick once
@@ -56,6 +70,10 @@ import {
   __resetMarketState
 } from '../services/HodlrMarket';
 import { __setSchemaReadyForTests } from '../lib/schemaReady';
+import { takeJump, saleJump, jumpBound } from '../services/HodlrMarket';
+import { quoteSpread } from '../services/Hodlr';
+import { publishedExport, __resetExportRateLimits } from '../lib/exports';
+import { callAsResource } from './invokingResource';
 
 const STARTING_PRICE = 500;
 const FLOOR = 50;
@@ -641,5 +659,198 @@ describe('HodlrMarket history', () => {
     dbMock.update.mockRejectedValue(new Error('db down'));
 
     await expect(__pruneHistory()).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * MICA-148: one-off jumps. Whoever triggers one chooses its moment, so a jump is never wider
+ * than the spread, one cooldown covers every trigger, and the step is a step like any tick:
+ * bounded, reflected, recorded, and refused while the market is unrestored.
+ */
+describe('HodlrMarket jumps (MICA-148)', () => {
+  const convars = (values: Record<string, string>) => {
+    (globalThis as any).GetConvar = (name: string, fallback: string) => values[name] ?? fallback;
+  };
+  const defaultGetConvar = (globalThis as any).GetConvar;
+  const trigger = (...args: unknown[]) =>
+    callAsResource('heist', () => (publishedExport('TriggerHodlrJump') as Function)(...args));
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    (globalThis as any).GetConvar = defaultGetConvar;
+    __resetExportRateLimits();
+  });
+
+  it('is bounded by the spread, whatever the jump size says', () => {
+    expect(jumpBound()).toBeCloseTo(0.02);
+    expect(takeJump('up', 1)).toEqual({ ok: true, previous: 500, price: 510 });
+
+    convars({ mica_hodlr_jump_pct: '10', mica_hodlr_spread_pct: '2' });
+    __resetMarketState();
+    expect(takeJump('up', 1)).toEqual({ ok: true, previous: 500, price: 510 });
+
+    convars({ mica_hodlr_jump_pct: '1', mica_hodlr_spread_pct: '5' });
+    __resetMarketState();
+    expect(takeJump('down', 1)).toEqual({ ok: true, previous: 500, price: 496 });
+  });
+
+  it('is recorded like a tick, and reflected off the ceiling rather than flattened', () => {
+    expect(takeJump('up', 1)).toMatchObject({ ok: true, price: 510 });
+    expect(snapshottedPrices()).toEqual([510]);
+
+    __resetMarketState({ price: 4990 });
+    dbMock.insert.mockClear();
+    // floor(4990 * 1.02) = 5089, reflected to 2 * 5000 - 5089.
+    expect(takeJump('up', 1)).toMatchObject({ ok: true, price: 4911 });
+    expect(snapshottedPrices()).toEqual([4911]);
+  });
+
+  it('never pays a round trip across a jump the triggerer chose, at any price or spread', () => {
+    const losses: string[] = [];
+    for (const spread of [0.5, 1, 2, 3, 5]) {
+      convars({ mica_hodlr_jump_pct: '100', mica_hodlr_spread_pct: String(spread) });
+      for (let price = 50; price <= 5000; price += 7) {
+        __resetMarketState({ price });
+        const up = takeJump('up', 1);
+        if (!up.ok) throw new Error('jump refused');
+        // Bought before, sold after: never more back than paid.
+        const bought = quoteSpread(price, spread).buy;
+        const soldAfter = quoteSpread(up.price, spread).sell;
+        if (soldAfter >= bought) losses.push(`up ${price} @${spread}: ${bought} -> ${soldAfter}`);
+
+        __resetMarketState({ price });
+        const down = takeJump('down', 1);
+        if (!down.ok) throw new Error('jump refused');
+        // Sold before, bought back after: never cheaper than sold.
+        const sold = quoteSpread(price, spread).sell;
+        const rebought = quoteSpread(down.price, spread).buy;
+        if (rebought <= sold) losses.push(`down ${price} @${spread}: ${sold} -> ${rebought}`);
+      }
+    }
+    expect(losses).toEqual([]);
+  });
+
+  it('is off at a spread of zero, at a jump size of zero, and when Hodlr is switched off', () => {
+    const cases: Record<string, string>[] = [
+      { mica_hodlr_spread_pct: '0' },
+      { mica_hodlr_jump_pct: '0' },
+      { mica_disabled_apps: 'hodlr' }
+    ];
+    for (const values of cases) {
+      convars(values);
+      __resetMarketState();
+      expect(takeJump('up', 1), JSON.stringify(values)).toEqual({ ok: false, reason: 'off' });
+      expect(getCurrentPrice()).toBe(STARTING_PRICE);
+    }
+    expect(dbMock.insert).not.toHaveBeenCalled();
+  });
+
+  it('is refused while the market is unrestored, so it cannot snapshot over the restore', () => {
+    __resetMarketState({ restored: false });
+    expect(takeJump('up', 1)).toEqual({ ok: false, reason: 'closed' });
+    expect(getCurrentPrice()).toBe(STARTING_PRICE);
+    expect(dbMock.insert).not.toHaveBeenCalled();
+  });
+
+  it('takes one jump per cooldown across every trigger, and the next once it has passed', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    expect(takeJump('up', 1)).toMatchObject({ ok: true, price: 510 });
+    now.mockReturnValue(1_000_000 + 10 * MINUTE - 1);
+    expect(takeJump('up', 1)).toEqual({ ok: false, reason: 'cooldown' });
+    expect(saleJump(1_000_000)).toEqual({ ok: false, reason: 'cooldown' });
+    now.mockReturnValue(1_000_000 + 10 * MINUTE);
+    expect(takeJump('down', 1)).toMatchObject({ ok: true, previous: 510 });
+  });
+
+  it('starts no cooldown for a jump too small to move a coin', () => {
+    // 0.0001 of the bound at 500 is a hundredth of a coin: no move, so no cooldown either.
+    expect(takeJump('up', 0.0001)).toEqual({ ok: true, previous: 500, price: 500 });
+    expect(dbMock.insert).not.toHaveBeenCalled();
+    expect(takeJump('up', 1)).toEqual({ ok: true, previous: 500, price: 510 });
+  });
+
+  it('writes history in the order the price moved, a jump behind a tick still in flight', async () => {
+    let settleFirst!: () => void;
+    dbMock.insert.mockImplementationOnce(
+      () => new Promise<number>((resolve) => (settleFirst = () => resolve(1)))
+    );
+    alwaysStep(MAX_UP);
+    __tickMarket();
+    const ticked = getCurrentPrice();
+    expect(takeJump('up', 1)).toMatchObject({ ok: true, previous: ticked });
+
+    // The jump's INSERT waits for the tick's to settle, so the newest row is the newest price.
+    await Promise.resolve();
+    expect(snapshottedPrices()).toEqual([ticked]);
+    settleFirst();
+    await vi.waitFor(() => expect(snapshottedPrices()).toEqual([ticked, getCurrentPrice()]));
+  });
+
+  describe('a Marketplace sale', () => {
+    it('registers a listener that asks for a listing up half an hour', () => {
+      expect(sale.listener?.minListedSeconds).toBe(30 * 60);
+      expect(sale.listener?.wants()).toBe(true);
+      __resetMarketState({ restored: false });
+      expect(sale.listener?.wants()).toBe(false);
+    });
+
+    it('moves nothing below the threshold, and a random-sign half-to-full jump at it', () => {
+      stepSequence([0.2, 0]);
+      sale.listener!.sold(49_999);
+      expect(getCurrentPrice()).toBe(STARTING_PRICE);
+
+      // Up (first draw below one half) by half the bound: floor(500 * 1.01).
+      sale.listener!.sold(50_000);
+      expect(getCurrentPrice()).toBe(505);
+
+      __resetMarketState();
+      // Down by the whole bound (second draw at the top): ceil(500 / 1.02).
+      stepSequence([0.7, 1]);
+      sale.listener!.sold(50_000);
+      expect(getCurrentPrice()).toBe(491);
+    });
+
+    it('reads its threshold from mica_hodlr_sale_jump_min', () => {
+      convars({ mica_hodlr_sale_jump_min: '1000' });
+      stepSequence([0.2, 0]);
+      expect(saleJump(999)).toBeNull();
+      expect(saleJump(1000)).toMatchObject({ ok: true, price: 505 });
+    });
+  });
+
+  describe('the TriggerHodlrJump export', () => {
+    it('refuses a direction or strength it cannot act on, and moves nothing', async () => {
+      for (const args of [[], ['sideways'], ['up', 0], ['up', 1.5], ['up', 'max'], ['up', NaN]]) {
+        expect(await trigger(...args), JSON.stringify(args)).toMatchObject({
+          ok: false,
+          reason: 'invalid_args'
+        });
+      }
+      expect(getCurrentPrice()).toBe(STARTING_PRICE);
+    });
+
+    it('takes a directed jump, names the calling resource read before any yield, and cools down', async () => {
+      const logged = vi.spyOn(console, 'log').mockImplementation(() => {});
+      expect(await trigger('up')).toEqual({ ok: true, value: { previous: 500, price: 510 } });
+      expect(logged.mock.calls.flat().join(' ')).toContain("'heist'");
+      expect(await trigger('down', 0.5)).toMatchObject({ ok: false, reason: 'rate_limited' });
+      expect(getCurrentPrice()).toBe(510);
+    });
+
+    it('answers not_ready while closed and app_disabled at a zero spread', async () => {
+      __resetMarketState({ restored: false });
+      expect(await trigger('up')).toMatchObject({ ok: false, reason: 'not_ready' });
+      __resetMarketState();
+      convars({ mica_hodlr_spread_pct: '0' });
+      expect(await trigger('down')).toMatchObject({ ok: false, reason: 'app_disabled' });
+      expect(dbMock.insert).not.toHaveBeenCalled();
+    });
+
+    it('draws a random direction from the CSPRNG', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      stepSequence([0.9]);
+      expect(await trigger('random', 1)).toMatchObject({ ok: true, value: { price: 491 } });
+      expect(rng.calls).toBeGreaterThan(0);
+    });
   });
 });

@@ -75,6 +75,8 @@ import { __resetDeviceEnabledState, isDeviceConfiscated } from '../lib/DeviceEna
 import { __resetBatteryState, currentCharge } from '../services/Battery';
 // Publishes `PostToDarkChat` beside its service (MICA-254); `darkchat.test.ts` drives it.
 import '../services/DarkchatMessages';
+// Publishes `TriggerHodlrJump` beside the market (MICA-148); `HodlrMarket.test.ts` drives it.
+import '../services/HodlrMarket';
 import { __setDeviceResolvers } from '../lib/deviceIdentity';
 import { __resetDeviceState, NoSuchCharacterError, resolvePhone } from '../services/Devices';
 import { PlayerFacingError } from '../lib/errors';
@@ -164,6 +166,7 @@ describe('the public export surface', () => {
       'SetGlobalSignal',
       'SetPhoneEnabled',
       'SetSignal',
+      'TriggerHodlrJump',
       'UnlockPhone',
       'UnregisterNumber',
       'UnregisterService'

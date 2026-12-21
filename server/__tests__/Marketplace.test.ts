@@ -52,7 +52,7 @@ const playerDirectoryMock = vi.hoisted(() => ({
 }));
 vi.mock('../lib/PlayerDirectory', () => playerDirectoryMock);
 
-import { marketplace } from '../services/Marketplace';
+import { marketplace, onListingSold } from '../services/Marketplace';
 import type { MarketplaceRepository } from '../repositories/MarketplaceRepository';
 import { installTestPhone, NOT_HELD_REPLY, refusePhone, TEST_PHONE_ID } from './phoneStub';
 
@@ -455,6 +455,93 @@ describe('Marketplace service', () => {
       expect(String(sql)).toContain("`status` = 'active'");
       expect(String(sql)).toContain('`citizenid` = ?');
       expect(params).toEqual(['sold', 1, 'CIT_A']);
+    });
+
+    /**
+     * MICA-148: a sale is announced to whatever registered (Hodlr's coin, from its own file), by
+     * a read naming this call's own sale, and never at the sale's expense.
+     */
+    describe('a sale listener', () => {
+      const listener = {
+        wants: true,
+        sold: [] as number[],
+        throws: false
+      };
+      onListingSold({
+        minListedSeconds: 1800,
+        wants: () => listener.wants,
+        sold: (price) => {
+          if (listener.throws) throw new Error('listener exploded');
+          listener.sold.push(price);
+        }
+      });
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+      const saleReads = () =>
+        dbMock.scalar.mock.calls.filter(([sql]) => String(sql).includes('FROM `mica_marketplace`'));
+
+      beforeEach(() => {
+        listener.wants = true;
+        listener.sold = [];
+        listener.throws = false;
+        dbMock.single.mockResolvedValue({ id: 1, citizenid: 'CIT_A', status: 'active' });
+      });
+
+      it('reads back this call’s own sale, aged by its stored instant, and hands over the price', async () => {
+        dbMock.update.mockResolvedValue(true);
+        dbMock.scalar.mockResolvedValue(75_000);
+        const reply = await call('markSold', { id: 1 }, 'CIT_A');
+        await settle();
+        expect(reply.error).toBeUndefined();
+        expect(listener.sold).toEqual([75_000]);
+        const [[sql, params]] = saleReads();
+        expect(String(sql)).toContain('`id` = ?');
+        expect(String(sql)).toContain('`citizenid` = ?');
+        expect(String(sql)).toContain("`status` = 'sold'");
+        expect(String(sql)).toContain('UNIX_TIMESTAMP(`created_at`) <= UNIX_TIMESTAMP() - ?');
+        expect(params).toEqual([1, 'CIT_A', 1800]);
+      });
+
+      it('hands over nothing when the read finds no sale old enough', async () => {
+        dbMock.update.mockResolvedValue(true);
+        dbMock.scalar.mockResolvedValue(null);
+        await call('markSold', { id: 1 }, 'CIT_A');
+        await settle();
+        expect(saleReads()).toHaveLength(1);
+        expect(listener.sold).toEqual([]);
+      });
+
+      it('costs no read when the listener cannot act, nor when the sale did not happen', async () => {
+        listener.wants = false;
+        dbMock.update.mockResolvedValue(true);
+        await call('markSold', { id: 1 }, 'CIT_A');
+        await settle();
+        expect(saleReads()).toHaveLength(0);
+
+        // The positive twin of the transition: a lost race announces nothing either.
+        listener.wants = true;
+        dbMock.update.mockResolvedValue(false);
+        await call('markSold', { id: 1 }, 'CIT_A');
+        await settle();
+        expect(saleReads()).toHaveLength(0);
+        expect(listener.sold).toEqual([]);
+      });
+
+      it('still reports the sale when a listener or its read fails', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          dbMock.update.mockResolvedValue(true);
+          listener.throws = true;
+          dbMock.scalar.mockResolvedValue(75_000);
+          expect((await call('markSold', { id: 1 }, 'CIT_A')).error).toBeUndefined();
+          listener.throws = false;
+          dbMock.scalar.mockRejectedValue(new Error('read failed'));
+          expect((await call('markSold', { id: 1 }, 'CIT_A')).error).toBeUndefined();
+          await settle();
+          expect(logged).toHaveBeenCalledTimes(2);
+        } finally {
+          logged.mockRestore();
+        }
+      });
     });
 
     it('refuses to report success when the listing moved out of active first', async () => {

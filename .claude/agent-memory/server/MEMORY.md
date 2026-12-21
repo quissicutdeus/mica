@@ -87,3 +87,5 @@ after the link — `lane-protocol` has why.
 - [An interpolated select list blinds the sealed-column guard](interpolated-select-blinds-sealed-guard.md)
 - [Shipped membership keys share a name, so a swap is invisible](shipped-membership-keys-share-a-name.md)
 - [A forgetter's write after `purged` races the released phone](purged-settles-before-a-forgetters-write.md)
+- [A Marketplace sale is the seller's word; core cannot import Hodlr](marketplace-sale-is-the-sellers-word.md)
+- [Break-to-prove on a copy when lanes share one checkout](break-to-prove-on-a-copy-in-a-shared-tree.md)

@@ -971,6 +971,17 @@ then on.
 
 ### Added
 
+**mCoin jumps on a big Marketplace sale, or when a resource asks (MICA-148).**
+Selling a Marketplace listing priced at least `mica_hodlr_sale_jump_min`
+(default `50000`) that stayed up at least 30 minutes moves mCoin once, up or
+down at random. Another resource can move it on purpose with the new
+`TriggerHodlrJump(direction, strength?)` export, for a heist or a story beat. A
+jump is never larger than the smaller of `mica_hodlr_jump_pct` (default `2`) and
+`mica_hodlr_spread_pct`, so buying before a jump and selling after it never
+pays; only one jump happens per 10 minutes, from any trigger. Jumps are on by
+default; `set mica_hodlr_jump_pct 0` keeps the coin as it was. There is no
+schema change. Both convars and the export are in the README.
+
 **Hodlr's coin is called mCoin (MICA-520).** It was gCoin, a leftover from the
 gPhone name. Only the text changed: holdings, prices and history are untouched.
 A server that mentions gCoin in its own rules or guides should rename it there

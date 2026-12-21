@@ -381,6 +381,50 @@ const transitionActiveListing = async (
     [next, id, citizenid]
   );
 
+/**
+ * Something that reacts to a completed sale: Hodlr's coin, since MICA-148. Registered by the app
+ * that reacts, from its own file, because Marketplace is core and core does not name an add-on
+ * (`sdk/coreBoundary.test.ts`): with nothing registered a sale does nothing beyond itself.
+ *
+ * `minListedSeconds` is how long the listing must have been up for its sale to count, so a
+ * listing put up and marked sold in one breath counts for nothing. `wants` is asked first, so a
+ * listener that could not act now costs no read.
+ */
+export interface SaleListener {
+  minListedSeconds: number;
+  wants(): boolean;
+  sold(price: number): void;
+}
+
+const saleListeners: SaleListener[] = [];
+
+export const onListingSold = (listener: SaleListener): void => {
+  saleListeners.push(listener);
+};
+
+/**
+ * Tell each listener about a sale this call just made. Read after the transition, by the same
+ * owner and the `sold` it wrote, so only this call's own sale counts; the age is compared on
+ * `UNIX_TIMESTAMP(created_at)`, the stored instant, never a wall clock in either zone
+ * (MICA-512). Never fails or delays the sale: fire and forget, every error logged.
+ */
+const announceSale = async (id: number, citizenid: string): Promise<void> => {
+  for (const listener of saleListeners) {
+    try {
+      if (!listener.wants()) continue;
+      const price = await Database.scalar<number | null>(
+        'SELECT `price` FROM `mica_marketplace` ' +
+          "WHERE `id` = ? AND `citizenid` = ? AND `status` = 'sold' " +
+          'AND UNIX_TIMESTAMP(`created_at`) <= UNIX_TIMESTAMP() - ? LIMIT 1',
+        [id, citizenid, listener.minListedSeconds]
+      );
+      if (price !== null && price !== undefined) listener.sold(Number(price));
+    } catch (e) {
+      console.error('[mica] marketplace: a sale listener failed', traceOf(e));
+    }
+  }
+};
+
 app.registerEvent('markSold', async (source, cbId, data, citizenid) => {
   const id = data.id;
   await requireOwnedActiveListing(id, citizenid);
@@ -389,6 +433,7 @@ app.registerEvent('markSold', async (source, cbId, data, citizenid) => {
       key: 'server.marketplace.notActive'
     });
   }
+  void announceSale(id, citizenid);
   return true;
 });
 

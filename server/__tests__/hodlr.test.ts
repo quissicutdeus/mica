@@ -52,7 +52,13 @@ const HISTORY = [{ price: 9, recorded_at: '2026-08-29T00:00:00Z' }];
 vi.mock('../services/HodlrMarket', () => ({
   getCurrentPrice: () => market.price,
   isMarketReady: () => market.ready,
-  getPriceHistory: async () => HISTORY
+  getPriceHistory: async () => HISTORY,
+  // The convar read moved to HodlrMarket (MICA-148); the same read, so the spread cases below
+  // still set it through `GetConvar`.
+  spreadPct: () => {
+    const raw = Number.parseFloat(GetConvar('mica_hodlr_spread_pct', '2'));
+    return Number.isFinite(raw) && raw >= 0 ? raw : 2;
+  }
 }));
 
 import { __resetRateLimits } from '../lib/rateLimit';
@@ -103,7 +109,7 @@ describe('hodlr: buy and sell', () => {
     player.getMoney.mockImplementation(() => wallet.bank);
     player.removeMoney.mockImplementation(() => true);
     player.addMoney.mockImplementation(() => true);
-    // findOrCreateHolding: the player already owns 5 gCoin.
+    // findOrCreateHolding: the player already owns 5 mCoin.
     dbMock.query.mockResolvedValue([{ ...HOLDING }]);
     dbMock.update.mockResolvedValue(1);
   });

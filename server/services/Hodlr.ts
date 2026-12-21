@@ -6,7 +6,7 @@ import { defineService } from '../lib/defineService';
 import type { HodlrHolding } from '@mica/shared/types';
 import { defineContract } from '@mica/shared/contract';
 import { s } from '@mica/shared/schema';
-import { getCurrentPrice, getPriceHistory, isMarketReady } from './HodlrMarket';
+import { getCurrentPrice, getPriceHistory, isMarketReady, spreadPct } from './HodlrMarket';
 import { Database } from '../lib/Database';
 import { traceOf } from '../lib/sqlErrors';
 import { who } from '../lib/who';
@@ -104,33 +104,6 @@ const repo = hodlr.repo;
 
 const TRADE_MAX_CONVAR = 'mica_hodlr_trade_max';
 const DEFAULT_TRADE_MAX = 50_000;
-
-const SPREAD_CONVAR = 'mica_hodlr_spread_pct';
-/**
- * The mock UI shipped against before this landed (`web/src/nui/mocks/data.ts`) picked 2%
- * "only so the two numbers actually differ" and left the real width to this file. 2% is
- * kept as the real default too: small enough that a single trade is not a punishing fee,
- * large enough that round-tripping buy-then-sell at the same tick is a guaranteed loss
- * rather than a coin flip against the walk's own noise (`MAX_STEP_PCT` in
- * `HodlrMarket.ts` is 3% *per tick*, so a spread much narrower than that would be inside
- * the walk's own jitter and would not reliably discourage rapid round-tripping — the
- * self-limiting property MICA-147/MICA-149 are relying on instead of a cooldown).
- */
-const DEFAULT_SPREAD_PCT = 2;
-
-/**
- * The bid-ask spread, in percent of the mid/reference price — an operator-facing knob,
- * read per call the same way `tradeMax()` reads `mica_hodlr_trade_max`.
- *
- * Unlike `tradeMax`, `0` is accepted rather than falling back to the default: a spread of
- * zero is a real, meaningful choice (an operator who wants Hodlr to behave like the old
- * single-price coin), where a trade max of zero would make trading impossible outright and
- * is almost certainly a misconfiguration. Only a negative or non-finite value is rejected.
- */
-const spreadPct = (): number => {
-  const raw = Number.parseFloat(GetConvar(SPREAD_CONVAR, String(DEFAULT_SPREAD_PCT)));
-  return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_SPREAD_PCT;
-};
 
 /**
  * The two quotes a spread turns one mid price into, split evenly above and below it —

@@ -9,6 +9,9 @@ import { startupJobsMayRunNow, whenSchemaReady } from '../lib/schemaReady';
 import type { PricePoint } from '@mica/shared/types';
 import { traceOf } from '../lib/sqlErrors';
 import { instantAs } from '../lib/instants';
+import { isAppDisabled } from '../lib/ownerConfig';
+import { onListingSold } from './Marketplace';
+import { fail, guardedAsync, ok, publish, rateLimited, type ExportOutcome } from '../lib/exports';
 
 /**
  * The single global coin price, ticked by the server and persisted for the chart.
@@ -180,12 +183,36 @@ const nextPrice = (price: number): number => {
   return bounded(Math.round(price * Math.exp(step + pull)));
 };
 
-const recordSnapshot = async (price: number): Promise<void> => {
+const writeSnapshot = async (price: number): Promise<void> => {
   try {
     await Database.insert(`INSERT INTO \`${PRICE_HISTORY_TABLE}\` (\`price\`) VALUES (?)`, [price]);
   } catch (e) {
     console.error('[mica] failed to record hodlr price snapshot', traceOf(e));
   }
+};
+
+/** The history write still in flight, or null: what the next one waits behind. */
+let historyTail: Promise<void> | null = null;
+/** Bumped by `__resetMarketState`, so a test's queued writes do not land in the next test. */
+let historyEpoch = 0;
+
+/**
+ * Record a price, in the order the price moved. The tick and a jump (MICA-148) both write here,
+ * and the newest row by `id` is what `restorePrice` reopens at, so two INSERTs left to commit in
+ * either order could restore the older price. One chain: each write starts when the one before
+ * it has settled, and starts at once when none is in flight. `writeSnapshot` never rejects, so
+ * a failed write does not stop the ones behind it.
+ */
+const recordSnapshot = (price: number): Promise<void> => {
+  const epoch = historyEpoch;
+  const run = historyTail
+    ? historyTail.then(() => (epoch === historyEpoch ? writeSnapshot(price) : undefined))
+    : writeSnapshot(price);
+  historyTail = run;
+  void run.finally(() => {
+    if (historyTail === run) historyTail = null;
+  });
+  return run;
 };
 
 /**
@@ -347,6 +374,214 @@ on('onResourceStart', (resourceName: string) => {
   whenSchemaReady(() => restorePrice());
 });
 
+const SPREAD_CONVAR = 'mica_hodlr_spread_pct';
+/**
+ * The mock UI shipped against before this landed (`web/src/nui/mocks/data.ts`) picked 2%
+ * "only so the two numbers actually differ" and left the real width to this file. 2% is
+ * kept as the real default too: small enough that a single trade is not a punishing fee,
+ * large enough that round-tripping buy-then-sell at the same tick is a guaranteed loss
+ * rather than a coin flip against the walk's own noise (`MAX_STEP_PCT` below
+ * is 3% *per tick*, so a spread much narrower than that would be inside
+ * the walk's own jitter and would not reliably discourage rapid round-tripping — the
+ * self-limiting property MICA-147/MICA-149 are relying on instead of a cooldown).
+ */
+const DEFAULT_SPREAD_PCT = 2;
+
+/**
+ * The bid-ask spread, in percent of the mid/reference price — an operator-facing knob,
+ * read per call the same way `Hodlr.ts`'s `tradeMax()` reads `mica_hodlr_trade_max`. Read here rather than in
+ * `Hodlr.ts`, which imports this module, because a jump's size is bounded by it (MICA-148).
+ *
+ * Unlike `tradeMax`, `0` is accepted rather than falling back to the default: a spread of
+ * zero is a real, meaningful choice (an operator who wants Hodlr to behave like the old
+ * single-price coin), where a trade max of zero would make trading impossible outright and
+ * is almost certainly a misconfiguration. Only a negative or non-finite value is rejected.
+ */
+export const spreadPct = (): number => {
+  const raw = Number.parseFloat(GetConvar(SPREAD_CONVAR, String(DEFAULT_SPREAD_PCT)));
+  return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_SPREAD_PCT;
+};
+
+/**
+ * ## Jumps: the price moved by something in the world (MICA-148)
+ *
+ * A jump is a one-off step taken on top of the walk, triggered by a completed Marketplace sale
+ * at or above `mica_hodlr_sale_jump_min`, or by another resource through the
+ * `TriggerHodlrJump` export. It is a step like any tick: multiplicative, kept inside the band by
+ * `bounded`'s reflection, written to the history by `recordSnapshot`, and pulled back toward
+ * `REFERENCE_PRICE` by every tick after it. Nothing here sets a price.
+ *
+ * **Whoever triggers a jump chooses its moment, and may already hold coin.** A Marketplace sale
+ * is the seller's own `markSold` (no buyer, no money, the price whatever they typed), and a
+ * heist resource's player knows when the heist ends. So a jump is never wider than the spread:
+ * `J = min(mica_hodlr_jump_pct, mica_hodlr_spread_pct)`.
+ *
+ * - **A directed jump** (an export naming `up` or `down`): a round trip across it buys at
+ *   `ceil(p(1 + s/2))` and sells at `floor(p(1 + J)(1 - s/2))`, which at `J <= s` is at most
+ *   `p(1 + s/2 - s^2/2)`: a loss, and the rounding below makes it a strict one.
+ * - **A random-sign jump** (every sale): the triggerer's best play is to sell an up-move and
+ *   hold a down-move for the reversion, worth about `J/2 - s`, below zero at `J <= s`.
+ * - **No spread, no jumps.** At `mica_hodlr_spread_pct 0` nothing makes a jump not a free bet,
+ *   so none is taken.
+ *
+ * One cooldown across every trigger, so two cannot be stacked into a step twice the bound, and
+ * a random sign cannot be re-rolled until it comes up the way someone wants.
+ *
+ * Refused while the market is unrestored: a jump then would move the opening constant and
+ * snapshot it over the very row the restore is about to read (MICA-130).
+ */
+const JUMP_PCT_CONVAR = 'mica_hodlr_jump_pct';
+const DEFAULT_JUMP_PCT = 2;
+const SALE_JUMP_MIN_CONVAR = 'mica_hodlr_sale_jump_min';
+const DEFAULT_SALE_JUMP_MIN = 50_000;
+/** How long a listing must have been up before its sale moves the coin: no list-and-sell. */
+const SALE_JUMP_MIN_AGE_S = 30 * 60;
+const JUMP_COOLDOWN_MS = 10 * 60 * 1000;
+
+let lastJumpAt = Number.NEGATIVE_INFINITY;
+
+/** `mica_hodlr_jump_pct`, as a percent; `0` turns jumps off, a value not a number is the default. */
+const jumpPct = (): number => {
+  const raw = Number.parseFloat(GetConvar(JUMP_PCT_CONVAR, String(DEFAULT_JUMP_PCT)));
+  return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_JUMP_PCT;
+};
+
+/** The listing price a sale must reach to move the coin. */
+const saleJumpMin = (): number => {
+  const raw = Number.parseInt(GetConvar(SALE_JUMP_MIN_CONVAR, String(DEFAULT_SALE_JUMP_MIN)), 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_SALE_JUMP_MIN;
+};
+
+/** The widest jump, as a fraction: never wider than the spread. Zero means jumps are off. */
+export const jumpBound = (): number => Math.min(jumpPct(), spreadPct()) / 100;
+
+export type JumpDirection = 'up' | 'down';
+
+export type JumpResult =
+  | { ok: true; previous: number; price: number }
+  | { ok: false; reason: 'closed' | 'off' | 'cooldown' };
+
+/** Why a jump could not be taken right now, or null when it could. */
+const jumpRefusal = (now: number): JumpResult | null => {
+  if (!restored) return { ok: false, reason: 'closed' };
+  // Switched off by the owner (`mica_disabled_apps`), or by a spread of zero: nothing to move.
+  if (isAppDisabled('hodlr') || jumpBound() <= 0) return { ok: false, reason: 'off' };
+  if (now - lastJumpAt < JUMP_COOLDOWN_MS) return { ok: false, reason: 'cooldown' };
+  return null;
+};
+
+/** Whether a sale could move the coin now: asked before the listing is read back. */
+const saleJumpMayRun = (): boolean => jumpRefusal(Date.now()) === null;
+
+/**
+ * Take one jump of `strength` (in `(0, 1]`) of the bound, in `direction`. Synchronous from the
+ * refusal check to the new price, so two triggers cannot both pass the cooldown.
+ *
+ * Rounded toward the smaller move, never `Math.round`: an up-step floors and a down-step ceils,
+ * so a half-unit never hands the triggerer more than the bound the proof above is made of.
+ */
+export const takeJump = (direction: JumpDirection, strength: number): JumpResult => {
+  const now = Date.now();
+  const refused = jumpRefusal(now);
+  if (refused) return refused;
+  const j = jumpBound() * Math.min(1, Math.max(0, strength));
+  const previous = currentPrice;
+  const raw = direction === 'up' ? Math.floor(previous * (1 + j)) : Math.ceil(previous / (1 + j));
+  const next = bounded(raw);
+  // Only a jump that moved the price starts the cooldown: a strength too small to move a whole
+  // coin must not let a resource hold the cooldown open and starve every other trigger.
+  if (next !== previous) {
+    lastJumpAt = now;
+    currentPrice = next;
+    void recordSnapshot(next);
+  }
+  return { ok: true, previous, price: currentPrice };
+};
+
+/**
+ * A completed Marketplace sale at `listingPrice`: a jump of random sign and a size uniform in
+ * `[J/2, J]` when the price reaches `mica_hodlr_sale_jump_min`, else null. The caller has
+ * already checked the listing was up `SALE_JUMP_MIN_AGE_S`. Both draws come from the CSPRNG,
+ * for the reason `secureUnit` gives.
+ */
+export const saleJump = (listingPrice: number): JumpResult | null => {
+  if (!Number.isFinite(listingPrice) || listingPrice < saleJumpMin()) return null;
+  const direction: JumpDirection = secureUnit() < 0.5 ? 'up' : 'down';
+  return takeJump(direction, 0.5 + secureUnit() / 2);
+};
+
+// A Marketplace sale is one trigger. Registered here, by the add-on, since core cannot name it.
+onListingSold({
+  minListedSeconds: SALE_JUMP_MIN_AGE_S,
+  wants: saleJumpMayRun,
+  sold: (price) => {
+    const moved = saleJump(price);
+    if (moved?.ok) {
+      console.log(
+        `[mica] hodlr: a marketplace sale moved the coin ${moved.previous} -> ${moved.price}`
+      );
+    }
+  }
+});
+
+/** Per calling resource: a heist script ends a few heists a minute, not dozens. */
+const TRIGGER_PER_MINUTE = 10;
+
+type Jumped = { previous: number; price: number };
+
+/**
+ * `exports.mica:TriggerHodlrJump(direction, strength?)` (MICA-148): another resource (a heist, a
+ * robbery) moves the coin by one bounded jump. `direction` is `'up'`, `'down'` or `'random'`;
+ * `strength` is the share of the bound to take, in `(0, 1]`, defaulting to 1. Answers the price
+ * before and after. A directed jump is safe to offer because the bound is the spread (above).
+ *
+ * Refusals reuse the outcome's existing reasons rather than widen the shared contract:
+ * `not_ready` while the market is unrestored, `app_disabled` when the owner has switched Hodlr
+ * off or the spread is zero, `rate_limited` inside the cooldown any trigger shares.
+ */
+const TriggerHodlrJump = async (
+  direction: unknown,
+  strength?: unknown
+): Promise<ExportOutcome<Jumped>> => {
+  // Read first, before any await: FiveM answers the invoking resource only during the
+  // synchronous part of the export call, and '' (or null) once it has yielded.
+  const invoker = GetInvokingResource();
+  if (direction !== 'up' && direction !== 'down' && direction !== 'random') {
+    return fail<Jumped>('invalid_args', "direction must be 'up', 'down' or 'random'.");
+  }
+  const share = strength === undefined || strength === null ? 1 : strength;
+  if (typeof share !== 'number' || !Number.isFinite(share) || share <= 0 || share > 1) {
+    return fail<Jumped>('invalid_args', 'strength must be a number above 0 and at most 1.');
+  }
+  const way: JumpDirection =
+    direction === 'random' ? (secureUnit() < 0.5 ? 'up' : 'down') : direction;
+  const result = takeJump(way, share);
+  if (!result.ok) {
+    if (result.reason === 'closed') {
+      return fail<Jumped>('not_ready', 'The Hodlr market has not reopened yet.');
+    }
+    if (result.reason === 'off') {
+      return fail<Jumped>('app_disabled', 'Hodlr is switched off, or its spread is zero.');
+    }
+    return fail<Jumped>(
+      'rate_limited',
+      `The coin moved less than ${JUMP_COOLDOWN_MS / 60_000} minutes ago; try again later.`
+    );
+  }
+  console.log(
+    `[mica] hodlr: '${invoker || 'unknown'}' moved the coin ${result.previous} -> ${result.price}`
+  );
+  return ok({ previous: result.previous, price: result.price });
+};
+
+publish(
+  'TriggerHodlrJump',
+  guardedAsync(
+    'TriggerHodlrJump',
+    rateLimited('TriggerHodlrJump', TRIGGER_PER_MINUTE, TriggerHodlrJump)
+  )
+);
+
 /** Test seams: deterministic tick/prune/restore instead of waiting on wall clock or timers. */
 export const __tickMarket = tickMarket;
 export const __pruneHistory = pruneHistory;
@@ -362,6 +597,9 @@ export const __resetMarketState = (options: { restored?: boolean; price?: number
   restoreInFlight = false;
   restoreTicksWaited = 0;
   restoreGeneration = 0;
+  lastJumpAt = Number.NEGATIVE_INFINITY;
+  historyTail = null;
+  historyEpoch++;
 };
 
 /** What the server believes the coin is worth right now. */
