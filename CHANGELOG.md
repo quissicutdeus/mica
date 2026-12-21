@@ -1624,6 +1624,12 @@ export instead, which authenticates its caller.
 
 ### Fixed
 
+**Frosted-glass blur renders again (MICA-510).** The built stylesheet kept only
+`-webkit-backdrop-filter` for every blur utility, which Chromium ignores, so the
+notification shade, the scrims and every glass surface showed no blur in game.
+The build now keeps the standard property and fails if a future change drops it.
+Nothing to do on the server.
+
 **A write with the wrong kind of value for its column is refused, with a message
 naming the field (MICA-463).** A generic create or update that sent text for a
 yes/no column, a number for a text one, or text for a number used to be stored
@@ -2077,6 +2083,32 @@ Everything above is written for a server owner. This part is not. It is for
 somebody maintaining a `core: false` add-on outside this repo, and it answers
 one question: does that bundle still compile against this release, and does its
 manifest still ask for the right things.
+
+**The template builds against an installed SDK (MICA-461).** Built outside this
+repo, with `@mica/sdk` installed into `node_modules`, the template's config
+failed before the build began: Node will not strip TypeScript types from a file
+under `node_modules`, and the config loaded the SDK's permission table that way.
+It now loads it through Vite. Take this release's
+`tools/addon-template/vite.config.ts`; nothing in your add-on's own source
+changes.
+
+**`pnpm check` now fails a vendor prefix written after its standard property
+(MICA-513).** The build's minifier merges `backdrop-filter` and
+`-webkit-backdrop-filter` and keeps whichever is written last, so the natural
+order ships only the prefixed one, which Chromium ignores: the blur works in
+`pnpm dev` and vanishes from the built add-on. The new `mica/prefix-order` rule
+names the file, line and rule. An add-on that passed `pnpm check` before can
+fail it now; write the prefixed form first and the standard one last, or drop
+the prefix, which Chromium 103 does not need.
+
+**A moderator's takedown or restore can reach your add-on (MICA-427).** The
+server now pushes a `moderation` app event, `{ service, id, action, parent_id }`
+with `action` either `hidden` or `restored`, to the app that owns a hidden or
+restored row, through `useAppEvents`, so the manifest must declare `app-events`.
+`@mica/sdk` exports `MODERATION_APP_EVENT` and `parseModerationEvent` for it,
+and a paged store gains `insert(row, compare?)` to put a restored row back in
+its place. Both are additions, so the contract stays `1`; an add-on that ignores
+the event keeps working, and shows a taken-down row until its next read.
 
 **A value of the wrong type for a column is now refused (MICA-463).** An add-on
 that calls a generic create or update with `favorite: 1` for a yes/no field, or

@@ -526,7 +526,9 @@ a gate added to `scripts/verify.js` lands in CI untouched. The exception is the
 `container` job's **image build**, which no local command runs — see
 [`docs/demo-container.md`](docs/demo-container.md). CI's own `verify` job passes
 `--no-db`, because its `schema` and `endpoints` jobs run those gates; §8 has the
-two gates CI runs that `verify` does not.
+two gates CI runs that `verify` does not. **A push to `dev` gets neither e2e nor
+the image build**: those jobs run only on a pull request, a push to `main` and a
+manual run, so a local `pnpm verify` is the only full e2e a `dev` push gets.
 
 ### Match the gate to what the change touched
 
