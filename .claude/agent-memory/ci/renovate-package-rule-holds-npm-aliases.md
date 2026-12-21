@@ -26,6 +26,13 @@ would propose. About ten seconds a run.
 Without a lockfile beside them, a range that only needs a lockfile bump (root's
 `^7.0.2`) shows no update, so judge only exact pins and majors that way.
 
+For syntax and option names alone, the same image has a validator: copy
+`.forgejo/renovate.json5` to a scratch dir and run it with
+`--network none --entrypoint renovate-config-validator`, the file mounted
+read-only at `/usr/src/app` and passed by name. On 2026-12-21 it passed the real
+file (exit 0) and failed a planted `allowedVersionz` (exit 1). Prettier's check
+only proves the JSON5 parses, not that Renovate knows the option.
+
 **How to apply:** before adding or changing any `packageRules` entry that names
 a package with an alias in this repo (`typescript`, and anything `npm:` in a
 `package.json`), run the dry run on both configs and compare.

@@ -91,14 +91,6 @@
       allowedVersions: '<31'
     },
     {
-      // pnpm-workspace.yaml overrides svelte-eslint-parser to 1.8.1 (MICA-402):
-      // 1.9.0 to 1.10.1 crash lint on a .svelte file without
-      // <script lang="ts">. Dropping that override is a decision for the
-      // ticket, not a lockfile refresh.
-      matchPackageNames: ['svelte-eslint-parser'],
-      enabled: false
-    },
-    {
       // The add-on template takes the SDK and shared from this repo's own dev
       // branch on purpose.
       matchPackageNames: ['@mica/sdk', '@mica/shared'],
