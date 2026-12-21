@@ -14,7 +14,7 @@ import { addOnFrame, installAddOn, openInstalledApp } from '../support/addon';
  * thing a player sees — that a settled trade propagates back out of the trade screen and
  * into the holding on the portfolio, through the store both screens share.
  *
- * The fixtures are `mockHodlrPrice` (500) and `mockHodlrHolding` (3 gCoin) in
+ * The fixtures are `mockHodlrPrice` (500) and `mockHodlrHolding` (3 mCoin) in
  * `web/src/nui/mocks/data.ts`; the mock's buy/sell mutate that holding, so the numbers
  * below are the arithmetic of a real round trip rather than restated fixtures.
  */
@@ -37,7 +37,7 @@ test.describe('Hodlr', () => {
     // The three reads the portfolio makes on foreground, all of which arrive over the
     // generic `useService('hodlr')` route rather than a `shared/routes.ts` row.
     await expect(frame.getByText('$500.00', { exact: true })).toBeVisible();
-    await expect(frame.getByText('3 gCoin', { exact: true })).toBeVisible();
+    await expect(frame.getByText('3 mCoin', { exact: true })).toBeVisible();
     await expect(frame.getByText('worth $1,500.00', { exact: true })).toBeVisible();
 
     // The chart, not the "No history yet" branch beside it. Asserting the plotted points
@@ -48,7 +48,7 @@ test.describe('Hodlr', () => {
     await frame.getByRole('button', { name: 'Buy', exact: true }).click();
     // $505, not the $500 mid above: MICA-147's spread quotes a buy above mid — see
     // `mockHodlrBuyPrice` in `web/src/nui/mocks/data.ts`.
-    await expect(frame.getByText('Buy gCoin at $505.00 each')).toBeVisible();
+    await expect(frame.getByText('Buy mCoin at $505.00 each')).toBeVisible();
 
     // The running total is what a player checks before committing real money, and it is
     // priced from the same store the portfolio read.
@@ -57,7 +57,7 @@ test.describe('Hodlr', () => {
 
     await frame.getByRole('button', { name: 'Confirm' }).click();
 
-    // Back on the portfolio, with the holding moved: 3 + 2 gCoin at $500. The trade screen
+    // Back on the portfolio, with the holding moved: 3 + 2 mCoin at $500. The trade screen
     // closes itself only on a settled trade, and the mock's buy really did mutate the
     // fixture, so these two numbers are the arithmetic of a round trip.
     //
@@ -67,7 +67,7 @@ test.describe('Hodlr', () => {
     // `loadPortfolio()` — so the quantity below is a fresh server read either way.
     // `applyTrade` can be made a no-op and this spec stays green; that is measured, not
     // assumed. `src/apps/hodlr/store.test.ts` is what covers it.
-    await expect(frame.getByText('5 gCoin', { exact: true })).toBeVisible();
+    await expect(frame.getByText('5 mCoin', { exact: true })).toBeVisible();
     await expect(frame.getByText('worth $2,500.00', { exact: true })).toBeVisible();
   });
 
@@ -79,8 +79,8 @@ test.describe('Hodlr', () => {
 
     // $495, not $500 mid: MICA-147's spread quotes a sell below mid — see
     // `mockHodlrSellPrice` in `web/src/nui/mocks/data.ts`.
-    await expect(frame.getByText('Sell gCoin at $495.00 each')).toBeVisible();
-    await expect(frame.getByText('You hold 3 gCoin.')).toBeVisible();
+    await expect(frame.getByText('Sell mCoin at $495.00 each')).toBeVisible();
+    await expect(frame.getByText('You hold 3 mCoin.')).toBeVisible();
 
     /**
      * MICA-99: over-selling left Confirm looking live and doing nothing at all. Both
@@ -89,15 +89,15 @@ test.describe('Hodlr', () => {
      * broken one, which is how the bug was reported.
      */
     await frame.getByPlaceholder('Quantity').fill('5');
-    await expect(frame.getByText('You only have 3 gCoin to sell.')).toBeVisible();
+    await expect(frame.getByText('You only have 3 mCoin to sell.')).toBeVisible();
     await expect(frame.getByRole('button', { name: 'Confirm' })).toBeDisabled();
 
     await frame.getByPlaceholder('Quantity').fill('2');
-    await expect(frame.getByText('You only have 3 gCoin to sell.')).toHaveCount(0);
+    await expect(frame.getByText('You only have 3 mCoin to sell.')).toHaveCount(0);
     await expect(frame.getByText('Proceeds: $990.00')).toBeVisible();
     await frame.getByRole('button', { name: 'Confirm' }).click();
 
-    await expect(frame.getByText('1 gCoin', { exact: true })).toBeVisible();
+    await expect(frame.getByText('1 mCoin', { exact: true })).toBeVisible();
     await expect(frame.getByText('worth $500.00', { exact: true })).toBeVisible();
   });
 });

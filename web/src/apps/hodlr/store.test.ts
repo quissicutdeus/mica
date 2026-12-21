@@ -250,7 +250,7 @@ describe('hodlr store', () => {
   describe('tradeFailureMessage', () => {
     it('names the holding in an over-sell, so the number is the one being refused', () => {
       expect(tradeFailureMessage('insufficient_holdings', 3)).toBe(
-        'You only have 3 gCoin to sell.'
+        'You only have 3 mCoin to sell.'
       );
     });
 

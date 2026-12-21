@@ -971,6 +971,11 @@ then on.
 
 ### Added
 
+**Hodlr's coin is called mCoin (MICA-520).** It was gCoin, a leftover from the
+gPhone name. Only the text changed: holdings, prices and history are untouched.
+A server that mentions gCoin in its own rules or guides should rename it there
+too.
+
 **A character has one phone, and a phone item is a key to it (MICA-438).**
 Holding any phone item opens your phone, with everything on it and your number.
 There are no burners to buy and no phone to remember to pick: one keybind, one

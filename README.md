@@ -130,7 +130,7 @@ decision, recorded in [`docs/decisions.md`](docs/decisions.md).
   search, a detail screen that can Call, Text or Report the seller, a create
   form capped at four photos, and a My Listings screen to mark sold or remove.
   Ships with the phone.
-- **Hodlr** _(add-on)_: Trade **gCoin**, the one simulated coin. A single global
+- **Hodlr** _(add-on)_: Trade **mCoin**, the one simulated coin. A single global
   price the server walks every 30 seconds within a $50–$5000 band, a 24-hour
   chart, and buy/sell settling against the player's bank balance. Both trades
   are atomic conditional SQL, so two concurrent taps cannot double-spend or lose

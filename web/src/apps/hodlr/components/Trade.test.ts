@@ -58,7 +58,7 @@ registerMessages('hodlr', { en, de });
 import { priceStore, portfolioStore } from '../store';
 
 /**
- * MICA-99: selling more gCoin than you hold left Confirm looking live and doing
+ * MICA-99: selling more mCoin than you hold left Confirm looking live and doing
  * nothing at all — no balance change, no message. The button guard existed; what was
  * missing was anything telling the player why it would not fire, and any handling of the
  * server's own refusal beyond printing its slug.
@@ -87,7 +87,7 @@ describe('Trade', () => {
     priceStore.set({ ready: true, current: 10, buyPrice: 12, sellPrice: 9, history: [] });
     render(Trade, { props: { side: 'buy', onback: () => {} } });
 
-    expect(screen.getByText('Buy gCoin at $12.00 each')).toBeTruthy();
+    expect(screen.getByText('Buy mCoin at $12.00 each')).toBeTruthy();
 
     await enter('3');
     expect(screen.getByText('Cost: $36.00')).toBeTruthy();
@@ -97,7 +97,7 @@ describe('Trade', () => {
     priceStore.set({ ready: true, current: 10, buyPrice: 12, sellPrice: 9, history: [] });
     render(Trade, { props: { side: 'sell', onback: () => {} } });
 
-    expect(screen.getByText('Sell gCoin at $9.00 each')).toBeTruthy();
+    expect(screen.getByText('Sell mCoin at $9.00 each')).toBeTruthy();
 
     await enter('3');
     expect(screen.getByText('Proceeds: $27.00')).toBeTruthy();
@@ -107,16 +107,16 @@ describe('Trade', () => {
     priceStore.set({ ready: true, current: 10, history: [] });
     render(Trade, { props: { side: 'buy', onback: () => {} } });
 
-    expect(screen.getByText('Buy gCoin at $10.00 each')).toBeTruthy();
+    expect(screen.getByText('Buy mCoin at $10.00 each')).toBeTruthy();
   });
 
-  it('refuses a sell above the holding and says how many gCoin there actually are', async () => {
+  it('refuses a sell above the holding and says how many mCoin there actually are', async () => {
     render(Trade, { props: { side: 'sell', onback: () => {} } });
 
     await enter('999');
 
     expect(confirm().disabled).toBe(true);
-    expect(screen.getByText('You only have 5 gCoin to sell.')).toBeTruthy();
+    expect(screen.getByText('You only have 5 mCoin to sell.')).toBeTruthy();
     expect(trades.sell).not.toHaveBeenCalled();
   });
 
@@ -135,7 +135,7 @@ describe('Trade', () => {
     await enter('1.5');
 
     expect(confirm().disabled).toBe(true);
-    expect(screen.getByText('Enter a whole number of gCoin.')).toBeTruthy();
+    expect(screen.getByText('Enter a whole number of mCoin.')).toBeTruthy();
   });
 
   it('never caps a buy against the holding — that is the bank’s business', async () => {
@@ -157,7 +157,7 @@ describe('Trade', () => {
     await enter('4');
     await fireEvent.click(confirm());
 
-    expect(action.errors).toEqual(['You only have 5 gCoin to sell.']);
+    expect(action.errors).toEqual(['You only have 5 mCoin to sell.']);
     expect(onback).not.toHaveBeenCalled();
   });
 
@@ -227,7 +227,7 @@ describe('Trade', () => {
     resolveSell({ ok: false, reason: 'insufficient_holdings' });
     await waitFor(() => expect(action.errors.length).toBeGreaterThan(0));
 
-    expect(action.errors).toEqual(['You only have 5 gCoin to sell.']);
+    expect(action.errors).toEqual(['You only have 5 mCoin to sell.']);
   });
 
   it('leaves the trade screen once the sell is accepted', async () => {

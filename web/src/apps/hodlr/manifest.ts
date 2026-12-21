@@ -10,9 +10,9 @@ export default defineApp({
   name: 'Hodlr',
   tile: { bg: 'bg-emerald-600' },
   icon: Icon,
-  description: 'Trade gCoin. No questions asked.',
+  description: 'Trade mCoin. No questions asked.',
   permissions: [],
-  // Buying and selling gCoin is a currency transfer, so a server with no framework behind
+  // Buying and selling mCoin is a currency transfer, so a server with no framework behind
   // it cannot honour a single action in this app.
   requires: ['money'],
   core: false

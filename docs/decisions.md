@@ -31,13 +31,13 @@ be the first one to find a bug in it. An owner who wants a social app on every
 home screen can say so in the server's own onboarding; the phone does not decide
 it for them.
 
-## Holding gCoin stays flavour; it launders nothing
+## Holding mCoin stays flavour; it launders nothing
 
 _2026-10-18, MICA-146._
 
-Hodlr's tagline — "Trade gCoin. No questions asked." — frames it as part of a
+Hodlr's tagline — "Trade mCoin. No questions asked." — frames it as part of a
 gray-market economy, and the mechanic that would make the framing real was that
-holding gCoin for a while turned dirty money clean. That mechanic is not built
+holding mCoin for a while turned dirty money clean. That mechanic is not built
 and is not planned.
 
 Nothing in this repo knows where a bank balance came from. There is no dirty
