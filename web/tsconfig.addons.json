@@ -1,0 +1,50 @@
+{
+  // MICA-399: the in-tree `core: false` apps, checked against the add-on barrel. An add-on
+  // bundle is built with `@mica/sdk` redirected to `sdk/addon.ts` (`vite.addon.config.ts`), but
+  // `tsconfig.app.json` maps it to the shell's `index.ts` project-wide, where `addOnHooks.ts`'s
+  // narrowed hook types never apply: Casino could call `addReceivedMail` and still compile.
+  // This project re-checks those apps with the bare specifier on `addon.ts`, so a member the
+  // frame does not answer is a type error here, as it is for an outside add-on.
+  //
+  // `include` is a literal list because a tsconfig cannot ask which manifests say
+  // `core: false`. `sdk/addonTypecheck.test.ts` holds it to `addOnIds()`, the discovery the
+  // add-on build itself uses, in both directions — a new add-on missing here fails there.
+  // `contentMappers` (MICA-515) comes through `extends`: dropped, this check would load no
+  // `.svelte` file and fail saying so.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.addons.tsbuildinfo",
+    // `paths` replaces the inherited map whole, so every entry is restated; only the bare
+    // `@mica/sdk` differs from `tsconfig.app.json`. `/core` stays mapped so that an add-on
+    // reaching for it gets this project's error rather than a resolution failure.
+    "paths": {
+      "@mica/shared/*": ["../shared/*"],
+      "@mica/sdk/testing": ["./src/testing.ts"],
+      "@mica/sdk": ["../sdk/addon.ts"],
+      "@mica/sdk/app": ["../sdk/app.ts"],
+      "@mica/sdk/core": ["../sdk/core.ts"]
+    }
+  },
+  // Suites are not in the bundle; they render through `@mica/sdk/testing`, the shell's harness.
+  "include": [
+    // The build's `define` globals and the `window` extensions the SDK reads.
+    "src/vite-env.d.ts",
+    "src/apps/blabber/**/*.ts",
+    "src/apps/blabber/**/*.svelte",
+    "src/apps/casino/**/*.ts",
+    "src/apps/casino/**/*.svelte",
+    "src/apps/darkchat/**/*.ts",
+    "src/apps/darkchat/**/*.svelte",
+    "src/apps/glimpse/**/*.ts",
+    "src/apps/glimpse/**/*.svelte",
+    "src/apps/hodlr/**/*.ts",
+    "src/apps/hodlr/**/*.svelte",
+    "src/apps/notes/**/*.ts",
+    "src/apps/notes/**/*.svelte",
+    "src/apps/snek/**/*.ts",
+    "src/apps/snek/**/*.svelte",
+    "src/apps/spark/**/*.ts",
+    "src/apps/spark/**/*.svelte"
+  ],
+  "exclude": ["src/apps/*/**/*.test.ts"]
+}
