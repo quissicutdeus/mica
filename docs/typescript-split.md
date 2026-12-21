@@ -37,7 +37,15 @@ stays on TS 6 with no flag, so add-on authors are not handed a second compiler.
   than passing empty, but do not remove the entry to "simplify" the config. With
   the entry present, the old `--tsgo-experimental-api` flag refuses to run, so
   there is no rollback by flag alone. `--tsgo` caches build info in each
-  package's `node_modules/.svelte-check/ts7/`.
+  package's `node_modules/.svelte-check/ts7/`. It also **rewrites the installed
+  svelte package**: each run replaces `svelte/types/index.d.ts` under
+  `node_modules/.pnpm/` with a copy whose ambient `declare module '*.svelte'` is
+  blanked, so a TS 6 tool that reads it afterwards (TypeDoc,
+  `typescript-eslint`) falls back to `web/src/vite-env.d.ts`'s Svelte 4
+  `ComponentType`. It replaces the file rather than writing through it, so the
+  pnpm store's hardlinked copy is untouched, and a reinstall does not undo it.
+  `web/scripts/typedoc-svelte.d.ts` gives TypeDoc a Svelte 5 declaration first
+  for that reason (MICA-516).
 - **`sdk/`'s non-Svelte `.ts` files are _also_ checked by root's TS 7.1**
   (`sdk/tsconfig.tsc.json`, run by `typecheck:sdk` — MICA-184). Additive, not a
   partition: `svelte-check` still covers the package whole, so a file leaving
