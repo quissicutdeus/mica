@@ -3486,6 +3486,27 @@ const flow = async (shape, name, run) => {
   return result;
 };
 
+/**
+ * `work`, with every interval the bundle started paused: its tickers and polls run on the wall
+ * clock here (`scripts/lib/fivem-server-runtime.js`), and one that writes a row or pushes to
+ * every player can land inside a check that holds a whole table or a whole list of pushes.
+ * Settled after pausing, so a tick already in flight lands before `work` starts. Throws if
+ * there was nothing to pause: a runtime that stopped tracking intervals would otherwise make
+ * this a silent no-op.
+ */
+const quiet = async (shape, work) => {
+  if (shape.runtime.pauseIntervals() === 0) {
+    shape.runtime.resumeIntervals();
+    throw new Error(`${shape.kind}: the bundle started no interval to pause`);
+  }
+  try {
+    await shape.settle();
+    return await work();
+  } finally {
+    shape.runtime.resumeIntervals();
+  }
+};
+
 const runShape = async (db, kind) => {
   const shape = await startShape({ db, kind });
   const before = checksRun;
@@ -3501,11 +3522,21 @@ const runShape = async (db, kind) => {
     const live = { A: 5, B: 2, D: 4 };
     await flow(shape, 'createCall', () => runCreateCall(shape, numbers, live));
     await flow(shape, 'micacall', () => runMicacall(shape, live));
-    await flow(shape, 'unreachableTarget', () => runUnreachableTarget(shape, numbers, live));
+    /*
+     * Every dial here is held to exactly what a number nobody holds shows, the whole list of
+     * messages it sent included, so an ambient push landing mid-dial fails it. Signal's 2 s poll
+     * did: `signal:set` to 2, 4 and 5 failed "the caller sees what nobody shows" once. Paused,
+     * not filtered, so a `signal:set` the dial itself sent would still fail it.
+     */
+    await quiet(shape, () =>
+      flow(shape, 'unreachableTarget', () => runUnreachableTarget(shape, numbers, live))
+    );
     await flow(shape, 'lineCall', () => runLineCall(shape, numbers, live));
     await flow(shape, 'lineText', () => runLineText(shape, numbers, live));
     await flow(shape, 'sendMessage', () => runSendMessage(shape, numbers, live));
-    await flow(shape, 'qbMail', () => runQbMail(shape, live));
+    // Held to every push it causes, right after 4 reconnects as source 6: Signal's first poll
+    // for a new source pushes it within 2 s of the join, and could land inside this flow.
+    await quiet(shape, () => flow(shape, 'qbMail', () => runQbMail(shape, live)));
     await flow(shape, 'devices', () => runDevices(shape, live));
     await flow(shape, 'reports', () => runReports(shape, live));
     await flow(shape, 'moderationPush', () => runModerationPush(shape, live));
@@ -3515,18 +3546,11 @@ const runShape = async (db, kind) => {
     /*
      * The matrix diffs every table around each attack, so no wall-clock tick may write while it
      * runs: Hodlr's 30 s price snapshot landed between two snapshots once and read as
-     * `notifications:clearNotifications` adding a price row (MICA-490). Every interval the
-     * bundle started is paused for the matrix and resumed after; the matrix settles before its
-     * first snapshot, so a tick already in flight lands first. Battery is quiesced inside it
-     * as well, since a connect reloads its state.
+     * `notifications:clearNotifications` adding a price row (MICA-490). The matrix settles
+     * before its first snapshot, so a tick already in flight lands first. Battery is quiesced
+     * inside it as well, since a connect reloads its state.
      */
-    const paused = shape.runtime.pauseIntervals();
-    if (paused === 0) throw new Error(`${kind}: the bundle started no interval to pause`);
-    try {
-      await flow(shape, 'matrix', () => runAccessMatrix(shape, { check, step }));
-    } finally {
-      shape.runtime.resumeIntervals();
-    }
+    await quiet(shape, () => flow(shape, 'matrix', () => runAccessMatrix(shape, { check, step })));
     // Qb only: a standalone source is one license until it drops, so nothing there switches.
     // Last, because it restarts the resource.
     if (kind === 'qb') {

@@ -30,3 +30,24 @@ for the whole matrix flow (`runShape` wraps it), and throw if none was found.
 Timeouts keep running, since round timers and grace periods are what cases
 drive. A future ticker is covered with no edit; a new flow that diffs whole
 tables needs the same wrap.
+
+**Third, a push not a row (2026-12-20).** `Signal.ts` polls every 2 s and emits
+`mica:client:signal:set` to any source whose level changed, including every
+source after a join or a restart, because the push cache starts empty. A check
+that holds every push sent in a window catches one. It failed
+`and the caller sees what nobody shows` in `unreachableTarget` once, with
+`signal:set` to 2, 4 and 5. Fixed the same way as the matrix: `runShape` wraps
+that flow in `quiet()`, which pauses every interval, settles, and resumes.
+Paused, not filtered, so a `signal:set` the dial itself sent still fails.
+
+Proving it needed the poll to fire inside the flow on purpose. A worktree-only
+patch added a second 5 ms interval to `Signal.ts` that clears the cache and
+polls, gated on a probe convar the flow switches on. Patching `POLL_MS` instead
+made every flow noisy and failed an unrelated one first.
+
+**`qbMail` too, closed the same day.** A source's first poll lands within 2 s of
+its join, and `sendMessage` ends with 4 reconnecting as source 6, so that first
+push could land in `qbMail`'s "2's phone is told, and nobody else's". The probe
+aimed at `qbMail` failed exactly that check; wrapped in `quiet()` it passes. The
+probe script takes the flow name, so the next flow that holds every push can be
+proven the same way: red unwrapped, green wrapped.
