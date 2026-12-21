@@ -41,7 +41,7 @@ if [ -z "${TOKEN:-}" ] || [ -z "${GITHUB_SERVER_URL:-}" ] || [ -z "${GITHUB_REPO
     echo "::warning::superseded: TOKEN, GITHUB_SERVER_URL, GITHUB_REPOSITORY and GITHUB_RUN_ID must all be set, so this run carries on without the check."
     exit 0
 fi
-for tool in curl jq; do
+for tool in curl node; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "::warning::superseded: $tool is not installed, so this run carries on without the check."
         exit 0
@@ -63,9 +63,23 @@ if ! runs=$(forgejo GET "$api?event=push&limit=30" 2>"$said"); then
     echo "::warning::Couldn't ask Forgejo for newer runs, so this one carries on: $runs $why"
     exit 0
 fi
-if ! newer=$(printf '%s' "$runs" | W=$workflow B=$branch ME=$GITHUB_RUN_ID jq -r '[.workflow_runs[]
-        | select(.workflow_id == env.W and .prettyref == env.B and .id > (env.ME | tonumber))]
-        | min_by(.id) // empty | "#\(.index_in_repo) (\(.commit_sha[0:7]))"' 2>/dev/null); then
+# node, not jq: the CI image has node (the whole pipeline runs on it) and no jq. A list that is
+# not JSON, or has no workflow_runs array, exits non-zero; no newer run prints nothing.
+# shellcheck disable=SC2016 # the JavaScript is meant to reach node unexpanded
+if ! newer=$(printf '%s' "$runs" | W=$workflow B=$branch ME=$GITHUB_RUN_ID node -e '
+    let raw = "";
+    process.stdin.on("data", (c) => (raw += c)).on("end", () => {
+        const e = process.env;
+        const list = JSON.parse(raw).workflow_runs;
+        if (!Array.isArray(list)) throw new Error("no workflow_runs");
+        const newer = list.filter(
+            (r) => r.workflow_id === e.W && r.prettyref === e.B && r.id > Number(e.ME),
+        );
+        if (newer.length === 0) return;
+        const r = newer.reduce((a, b) => (b.id < a.id ? b : a));
+        console.log(`#${r.index_in_repo} (${String(r.commit_sha).slice(0, 7)})`);
+    });
+' 2>/dev/null); then
     echo "::warning::Forgejo's list of runs didn't read as JSON, so this one carries on."
     exit 0
 fi

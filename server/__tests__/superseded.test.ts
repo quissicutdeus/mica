@@ -201,6 +201,30 @@ describe('superseded.sh', () => {
     expect(r.calls).toBe('');
   });
 
+  it('cancels on a PATH with no jq: only what the CI image has (curl, node, coreutils)', () => {
+    // The CI image ships curl, node and Debian's base tools, and no jq. A host that happens
+    // to have jq must not be what makes this pass, so the PATH is built from a short list.
+    const bin = mkdtempSync(join(tmpdir(), 'superseded-ci-'));
+    try {
+      for (const t of ['tr', 'mktemp', 'rm', 'cat', 'sleep', 'node']) {
+        const found = spawnSync('sh', ['-c', `command -v ${t}`], {
+          encoding: 'utf8'
+        }).stdout.trim();
+        if (!found.startsWith('/')) throw new Error(`the host has no ${t}`);
+        writeFileSync(join(bin, t), `#!/bin/sh\nexec ${found} "$@"\n`, { mode: 0o755 });
+      }
+      writeFileSync(join(bin, 'curl'), readFileSync(f('curl')), { mode: 0o755 });
+      expect(spawnSync('sh', ['-c', 'command -v jq'], { env: { PATH: bin } }).status).not.toBe(0);
+      listOf(`52:${WORKFLOW}:dev`, `51:${WORKFLOW}:dev`, `50:${WORKFLOW}:dev`);
+      const r = run({ PATH: bin });
+      expect(r.out).not.toContain('is not installed');
+      expect(r.out).toContain('::notice::Superseded by run #51');
+      expect(cancelled(r.calls)).toBe(true);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('curl missing: carries on and warns, never cancels', () => {
     // A PATH holding only sh's own tools, none of them curl.
     const bin = mkdtempSync(join(tmpdir(), 'superseded-bin-'));
