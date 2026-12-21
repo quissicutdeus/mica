@@ -15,3 +15,4 @@ server traps these harnesses judge; read it too.
 - [Breaking one predicate of a refusal can leave the matrix green](break-every-predicate-the-refusal-rests-on.md)
 - [A red-proof break in the shared tree runs under every lane, and pkill reaches theirs](shared-tree-breaks-hit-other-lanes.md)
 - [A worktree copied from the shared tree catches other lanes mid-edit](worktree-snapshots-catch-lanes-mid-edit.md)
+- [An EXPECTED_FAILURE_LINES entry also moves the pin in logGate.test.ts](expected-failure-lines-are-pinned.md)

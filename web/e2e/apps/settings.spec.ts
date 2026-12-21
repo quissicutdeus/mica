@@ -44,22 +44,27 @@ test.describe('Settings App E2E', () => {
    */
   test('Language switches the phone and survives a reload', async ({ page }) => {
     await page.getByRole('button', { name: /^Language\b/ }).click();
+    // The pane also holds a Number Format picker (MICA-445) with its own "Automatic" option,
+    // so the language rows are scoped to the list that holds the Deutsch row.
+    const languages = page
+      .locator('div.divide-y')
+      .filter({ has: page.getByRole('button', { name: 'Deutsch' }) });
     await expect(page.locator('h1', { hasText: 'Language' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Automatic\b/ })).toHaveAttribute(
+    await expect(languages.getByRole('button', { name: /^Automatic\b/ })).toHaveAttribute(
       'aria-pressed',
       'true'
     );
 
     await page.getByRole('button', { name: 'Deutsch' }).click();
-    await expect(page.getByRole('button', { name: /^Automatisch\b/ })).toBeVisible();
+    await expect(languages.getByRole('button', { name: /^Automatisch\b/ })).toBeVisible();
 
     await page.reload();
     await page.locator('button', { hasText: 'Settings' }).first().click();
     await page.getByRole('button', { name: /^Sprache\b/ }).click();
-    await expect(page.getByRole('button', { name: /^Automatisch\b/ })).toBeVisible();
+    await expect(languages.getByRole('button', { name: /^Automatisch\b/ })).toBeVisible();
 
     await page.getByRole('button', { name: 'English' }).click();
-    await expect(page.getByRole('button', { name: /^Automatic\b/ })).toBeVisible();
+    await expect(languages.getByRole('button', { name: /^Automatic\b/ })).toBeVisible();
   });
 
   /**
