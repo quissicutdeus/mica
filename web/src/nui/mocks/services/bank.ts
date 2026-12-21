@@ -85,6 +85,25 @@ const mockBankTransactions: Transaction[] = [
   }
 ];
 
+/**
+ * Take `amount` from the mock balance for a payment another service's mock makes (a Snatchr
+ * buy, MICA-521), with a line in the history the way the real debit shows up in Bank. `false`,
+ * moving nothing, when the balance is short.
+ */
+export function chargeMockBank(amount: number, title: string, message: string): boolean {
+  if (amount > mockBankBalance) return false;
+  mockBankBalance -= amount;
+  mockBankTransactions.unshift({
+    id: `mock-charge-${mockBankTransactions.length + 1}`,
+    title,
+    message,
+    amount,
+    direction: 'out',
+    time: Math.floor(Date.now() / 1000)
+  });
+  return true;
+}
+
 export const mocks: Record<string, MockHandler> = {
   getBankBalance: () => mockBankBalance,
   // Shaped exactly like BankingBridge output: positive magnitudes with an explicit

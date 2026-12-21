@@ -53,9 +53,12 @@ import { PNG, runAccessMatrix } from './lib/access-matrix.js';
  * of a player's text and replying into the same thread (MICA-275); `SendMessage` to a player
  * online and offline (MICA-223); qb-phone's mail events (MICA-222); and a player's own data
  * exported and deleted with another's untouched (MICA-168); and a report or a reaction refused,
- * exactly as a missing id is, on a DM, a text or a photo its sender cannot see (MICA-339). Last,
- * the cross-citizen access matrix (MICA-464, `lib/access-matrix.js`): every action that takes a
- * row id, generated from the declarations and contracts the server registered, sent by a second
+ * exactly as a missing id is, on a DM, a text or a photo its sender cannot see (MICA-339); a
+ * Marketplace buy moving the price once from buyer to seller, two buyers or a buy and the
+ * seller's close racing to one winner, every refusal writing nothing, and a failed payment
+ * reopening the listing (MICA-521). Last, the cross-citizen access matrix (MICA-464,
+ * `lib/access-matrix.js`): every action that takes a row id, generated from the declarations
+ * and contracts the server registered, sent by a second
  * citizen against a row the first earned through the shipped handlers, refused with every
  * `mica_*` row unchanged, and paired with the owner or a member doing the same and being
  * answered. qb-phone's `CustomNotification` is a client event with no server half, so it is not
@@ -109,7 +112,8 @@ const FLOW_CHECKS = {
   instantsInbox: { standalone: 9, qb: 9 },
   characterSwitch: { standalone: 0, qb: 18 },
   matrix: { standalone: 8, qb: 8 },
-  hodlrJump: { standalone: 16, qb: 21 }
+  hodlrJump: { standalone: 14, qb: 22 },
+  marketplaceBuy: { standalone: 12, qb: 26 }
 };
 const MINIMUM_CHECKS = Object.values(FLOW_CHECKS).reduce(
   (sum, perShape) => sum + perShape.standalone + perShape.qb,
@@ -184,7 +188,9 @@ const buildBundle = async () => {
         // So the matrix can start a crash round that cannot bust under its control (MICA-490).
         `export { __setCrashDrawForTests } from '${root}/server/services/Casino.ts';`,
         // MICA-512: the declared notes repository, so `findById` is read as the server reads it.
-        `export { notes } from '${root}/server/services/Notes.ts';`
+        `export { notes } from '${root}/server/services/Notes.ts';`,
+        // MICA-521: so a flow can export a player's data after the privacy flow spent the limit.
+        `export { __resetPrivacyLimits } from '${root}/server/services/Privacy.ts';`
       ].join('\n'),
       resolveDir: root,
       loader: 'ts'
@@ -252,6 +258,11 @@ const createQbCore = () => {
   const items = new Map();
   /** What each held item carries in its `info`, which micaOS never reads (MICA-438). */
   const infos = new Map();
+  /**
+   * Money calls the framework refuses, by citizenid: `'remove'`, `'add'`, or both (MICA-521). A
+   * real core refuses a debit or a credit for its own reasons; this is how a flow makes one.
+   */
+  const refusing = new Map();
   const core = {
     Functions: {
       GetPlayer: (src) => loaded.get(Number(src)) ?? null,
@@ -282,11 +293,13 @@ const createQbCore = () => {
         },
         GetMoney: (type) => PlayerData.money[type],
         RemoveMoney: (type, amount) => {
+          if (refusing.get(person.citizenid)?.has('remove')) return false;
           if (PlayerData.money[type] < amount) return false;
           PlayerData.money[type] -= amount;
           return true;
         },
         AddMoney: (type, amount) => {
+          if (refusing.get(person.citizenid)?.has('add')) return false;
           PlayerData.money[type] += amount;
           return true;
         },
@@ -314,7 +327,13 @@ const createQbCore = () => {
       items.set(`${person.citizenid}:${name}`, amount);
       if (info) infos.set(`${person.citizenid}:${name}`, info);
     },
-    bank: (src) => loaded.get(src)?.PlayerData.money.bank
+    bank: (src) => loaded.get(src)?.PlayerData.money.bank,
+    /** Set a loaded character's bank balance, as an admin command on a real core would. */
+    setBank: (src, amount) => {
+      loaded.get(src).PlayerData.money.bank = amount;
+    },
+    /** Make the core refuse `calls` (`['remove']`, `['add']`) for this person; none to stop. */
+    refuse: (person, calls = []) => refusing.set(person.citizenid, new Set(calls))
   };
 };
 
@@ -3391,7 +3410,7 @@ const runInstantsInbox = async (shape, { A, B, D }) => {
  */
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const runHodlrJump = async (shape, { A }) => {
+const runHodlrJump = async (shape, { A, B }) => {
   const { kind } = shape;
   const call = (src, service, action, data) => {
     shape.bundle().__resetRateLimits();
@@ -3524,39 +3543,75 @@ const runHodlrJump = async (shape, { A }) => {
       }
       return listing.id;
     };
-    const sell = async (id) => {
-      const sold = await call(A, 'marketplace', 'markSold', { id });
-      // The listener is fire and forget: give its read and its row time to land.
+    /** The listener is fire and forget: give its read and its row time to land. */
+    const landed = async (reply) => {
       await sleep(300);
       await shape.settle();
-      return sold;
+      return reply;
     };
-    const young = await list('too new to count', 60_000, 29);
-    const cheap = await list('too cheap to count', 49_999, 31);
-    const counts = await list('old and dear enough', 60_000, 31);
+    const closeBy1 = async (id) => landed(await call(A, 'marketplace', 'markSold', { id }));
+    const buyBy2 = async (id, price) =>
+      reason(await landed(await call(B, 'marketplace', 'buy', { id, price })));
+    const young = await list('too new to count', 25_000, 29);
+    const cheap = await list('too cheap to count', 24_999, 31);
+    const closed = await list('old and dear, and closed', 25_000, 31);
+    const counts = await list('old and dear enough', 25_000, 31);
     const quiet0 = await history();
+    // MICA-521: `markSold` is a close now. Old enough and dear enough, it still counts for nothing.
     check(
-      `${kind}: a sale 29 minutes after listing, and one under 50000, are sold and move nothing`,
-      [await sell(young), await sell(cheap), (await history()).n - quiet0.n, await quote()],
-      [true, true, 0, 1000]
-    );
-    check(`${kind}: a sale 31 minutes after listing, at 60000, is sold`, await sell(counts), true);
-    const moved = await history();
-    const lands = moved.newest;
-    check(
-      `${kind}: and moves the coin by between half and all of the bound, one row`,
+      `${kind}: 1 closing an old listing at 25000 with markSold records no sale and moves nothing`,
       [
-        moved.n - quiet0.n,
-        (lands >= 1010 && lands <= 1020) || (lands >= 981 && lands <= 991),
+        await closeBy1(closed),
+        await shape.rows(
+          'SELECT `status`, `buyer_citizenid` FROM `mica_marketplace` WHERE `id` = ?',
+          [closed]
+        ),
+        (await history()).n - quiet0.n,
         await quote()
       ],
-      [1, true, lands]
+      [true, [{ status: 'removed', buyer_citizenid: null }], 0, 1000]
     );
-    check(
-      `${kind}: the sale's jump shares the cooldown: the export is refused next`,
-      reason(await jump('up')),
-      'rate_limited'
-    );
+    // A sale is 2 paying for it (MICA-521).
+    if (shape.qb) shape.qb.setBank(B, 200_000);
+    if (!shape.qb) {
+      check(
+        `${kind}: standalone has no money: 2's buy that would count is refused, and moves nothing`,
+        [await buyBy2(counts, 25_000), (await history()).n - quiet0.n, await quote()],
+        ['insufficient_funds', 0, 1000]
+      );
+    } else {
+      check(
+        `${kind}: 2 buying one 29 minutes after listing, and one at 24999, moves nothing`,
+        [
+          await buyBy2(young, 25_000),
+          await buyBy2(cheap, 24_999),
+          (await history()).n - quiet0.n,
+          await quote()
+        ],
+        ['ok', 'ok', 0, 1000]
+      );
+      check(
+        `${kind}: 2 buys one 31 minutes after listing, at exactly 25000`,
+        await buyBy2(counts, 25_000),
+        'ok'
+      );
+      const moved = await history();
+      const lands = moved.newest;
+      check(
+        `${kind}: and moves the coin by between half and all of the bound, one row`,
+        [
+          moved.n - quiet0.n,
+          (lands >= 1010 && lands <= 1020) || (lands >= 981 && lands <= 991),
+          await quote()
+        ],
+        [1, true, lands]
+      );
+      check(
+        `${kind}: the sale's jump shares the cooldown: the export is refused next`,
+        reason(await jump('up')),
+        'rate_limited'
+      );
+    }
   } finally {
     await shape.oxSession('SET time_zone = ?', [oxZone]);
     if (processZone === undefined) delete process.env.TZ;
@@ -3591,6 +3646,286 @@ const runHodlrJump = async (shape, { A }) => {
     check(`${kind}: the history is put back whole`, (await history()).n, Number(copy));
     check(`${kind}: and the market reopens from it`, await restartUntil(100), 100);
   }
+};
+
+/* ------------------------------------------------------------------ marketplace buy */
+
+/** MICA-521: a seller who lists and then leaves, so a buy finds nobody to pay. */
+const SELA = {
+  src: 47,
+  name: 'Sela Test',
+  license: 'license:' + '5a'.repeat(20),
+  citizenid: 'CIT_S521',
+  phone: '5550047',
+  bank: 0,
+  job: 'unemployed'
+};
+
+/**
+ * MICA-521: a Marketplace buy, against MariaDB and the qb stand-in's money. 1 sells; 2 and 4 buy.
+ *
+ * Every refusal is held to three channels: the reply, the listing row read straight from MariaDB
+ * (its `updated_at` stamped into the past first, so a claim the handler took and gave back shows
+ * even when the status reads the same), and every balance. Standalone has no money, so there no
+ * buy goes through and the refusals are the whole flow; on qb the paid buy is the positive
+ * control every refusal is measured against.
+ *
+ * **What this cannot prove:** two statements in flight on oxmysql's pool at once. The shim runs
+ * one connection, so the races below interleave the two handlers at every `await`, and the claim
+ * statements reach MariaDB one after the other. The claim's own `status = 'active'` predicate is
+ * what is judged, not row locking under a pool.
+ */
+const runMarketplaceBuy = async (shape, live) => {
+  const { kind } = shape;
+  const { A, B, D } = live;
+  const call = (src, service, action, data) => {
+    shape.bundle().__resetRateLimits();
+    return shape.call(src, service, action, data);
+  };
+  const buy = (src, id, price) => call(src, 'marketplace', 'buy', { id, price });
+  const no = (reason) => ({ ok: false, reason });
+  const list = async (src, title, price) => {
+    const made = await call(src, 'marketplace', 'create', {
+      title,
+      price,
+      description: 'MICA-521'
+    });
+    if (!(made?.id > 0)) throw new Error(`no listing: ${JSON.stringify(made)}`);
+    return made.id;
+  };
+  /** The listing as MariaDB holds it, never as a reply describes it. */
+  const row = async (id) =>
+    (
+      await shape.rows(
+        'SELECT `citizenid`, `status`, `price`, `buyer_citizenid`, CAST(`updated_at` AS CHAR) AS at FROM `mica_marketplace` WHERE `id` = ?',
+        [id]
+      )
+    )[0] ?? null;
+  const sale = async (id) => {
+    const r = await row(id);
+    return [r.status, r.buyer_citizenid];
+  };
+  /** Every party's bank, 1, 2 and 4, in that order; null on standalone, which has none. */
+  const money = () => (shape.qb ? [A, B, D].map((src) => shape.qb.bank(src)) : null);
+  const moved = (before, delta) => before.map((n, i) => n + delta[i]);
+  const citB = shape.citizenOf(PEOPLE[2]);
+  const citD = shape.citizenOf(PEOPLE[4]);
+  /** A buy, and everything the server sent to anyone while it ran, bar the reply itself. */
+  const buySeen = async (src, id, price) => {
+    const mark = shape.runtime.sent.length;
+    const reply = await buy(src, id, price);
+    const answer = shape.bundle().responseEventFor('marketplace', 'buy');
+    return [reply, shape.runtime.since(mark).filter((m) => m.event !== answer)];
+  };
+  /**
+   * A refusal writes nothing and tells nobody: the row, `updated_at` included (stamped into the
+   * past first, so a claim taken and handed back shows), every balance, and no push to anyone.
+   */
+  const refused = async (label, src, id, price, reason) => {
+    if (id !== MISSING) {
+      await shape.rows(
+        "UPDATE `mica_marketplace` SET `updated_at` = '2026-01-01 00:00:00' WHERE `id` = ?",
+        [id]
+      );
+    }
+    const was = [await row(id), money()];
+    const [reply, sent] = await buySeen(src, id, price);
+    check(
+      `${kind}: ${label}`,
+      [reply, await row(id), money(), events(sent)],
+      [no(reason), ...was, []]
+    );
+  };
+
+  if (shape.qb) {
+    shape.qb.setBank(B, 10_000);
+    shape.qb.setBank(D, 10_000);
+  }
+
+  step(`${kind}: 1 lists one thing at 100 and one for free`);
+  const dear = await list(A, 'kix521 dear', 100);
+  const free = await list(A, 'kix521 free', 0);
+  await refused('1 buying its own listing is refused as its own', A, dear, 100, 'own_listing');
+  await refused('2 buying the free one is refused as free', B, free, 0, 'free');
+  await refused('2 offering 99 for the 100 is refused as unavailable', B, dear, 99, 'unavailable');
+  await refused('and so is offering 101', B, dear, 101, 'unavailable');
+  await refused('a listing that does not exist is unavailable', B, MISSING, 100, 'unavailable');
+  shape.runtime.setConvar('mica_bank_transfer_max', '99');
+  try {
+    await refused('over mica_bank_transfer_max (99) is refused', B, dear, 100, 'exceeds_limit');
+  } finally {
+    shape.runtime.setConvar('mica_bank_transfer_max', undefined);
+  }
+  if (shape.qb) {
+    shape.qb.setBank(B, 99);
+    try {
+      await refused(
+        '2 with 99 in the bank is refused as short',
+        B,
+        dear,
+        100,
+        'insufficient_funds'
+      );
+    } finally {
+      shape.qb.setBank(B, 10_000);
+    }
+  } else {
+    await refused('2 has no money to buy with', B, dear, 100, 'insufficient_funds');
+  }
+
+  step(`${kind}: a seller lists and leaves`);
+  await shape.connect(SELA.src, SELA);
+  const orphan = await list(SELA.src, 'kix521 seller gone', 10);
+  await shape.disconnect(SELA.src);
+  await refused('a buy from a seller who is not on is refused', B, orphan, 10, 'seller_offline');
+
+  step(`${kind}: 1 takes a listing down, and 2 tries to buy it`);
+  const down = await list(A, 'kix521 taken down', 10);
+  check(`${kind}: 1 removes it`, await call(A, 'marketplace', 'remove', { id: down }), true);
+  await refused('a removed listing is unavailable', B, down, 10, 'unavailable');
+
+  if (shape.qb) {
+    step(`${kind}: 2 buys 1's listing at the price shown`);
+    const was = money();
+    const [bought, told] = await buySeen(B, dear, 100);
+    check(`${kind}: the buy is answered ok`, bought, { ok: true });
+    check(
+      `${kind}: 1's Marketplace is told it sold, nobody else anything, and nothing sent names 2`,
+      [
+        told.map((m) => [m.target, m.event, m.args[0]?.app, m.args[0]?.event, m.args[0]?.payload]),
+        JSON.stringify(told).includes(citB)
+      ],
+      [
+        [[A, APP_EVENT, 'marketplace', 'sold', { id: dear, title: 'kix521 dear', price: 100 }]],
+        false
+      ]
+    );
+    check(`${kind}: MariaDB holds it sold, to 2`, await sale(dear), ['sold', citB]);
+    check(
+      `${kind}: exactly 100 moves from 2 to 1, and 4 is untouched`,
+      money(),
+      moved(was, [100, -100, 0])
+    );
+    const after = money();
+    check(
+      `${kind}: 4 buying it next, and 2 tapping again, are unavailable, and move nothing`,
+      [await buy(D, dear, 100), await buy(B, dear, 100), await sale(dear), money()],
+      [no('unavailable'), no('unavailable'), ['sold', citB], after]
+    );
+
+    step(`${kind}: 2 and 4 buy one listing at once`);
+    const contested = await list(A, 'kix521 contested', 10);
+    const before = money();
+    shape.bundle().__resetRateLimits();
+    const [byB, byD] = await Promise.all([
+      shape.call(B, 'marketplace', 'buy', { id: contested, price: 10 }),
+      shape.call(D, 'marketplace', 'buy', { id: contested, price: 10 })
+    ]);
+    const bWon = byB?.ok === true;
+    console.log(`    (${bWon ? '2' : '4'} won the contested buy)`);
+    check(
+      `${kind}: one sale, one debit: the winner is the buyer of record, the loser is unavailable`,
+      [[byB, byD].map((r) => (r?.ok ? 'ok' : r?.reason)).sort(), await sale(contested), money()],
+      [
+        ['ok', 'unavailable'],
+        ['sold', bWon ? citB : citD],
+        moved(before, bWon ? [10, -10, 0] : [10, 0, -10])
+      ]
+    );
+
+    for (const close of ['markSold', 'remove']) {
+      for (const first of ['buy', 'close']) {
+        step(`${kind}: 1's ${close} races 2's buy, the ${first} sent first`);
+        const id = await list(A, `kix521 ${close} vs buy`, 10);
+        const atStart = money();
+        const sendBuy = () => shape.call(B, 'marketplace', 'buy', { id, price: 10 });
+        const sendClose = () => shape.call(A, 'marketplace', close, { id });
+        shape.bundle().__resetRateLimits();
+        const [racer, closed] =
+          first === 'buy'
+            ? await Promise.all([sendBuy(), sendClose()])
+            : (await Promise.all([sendClose(), sendBuy()])).reverse();
+        const winner = racer?.ok === true ? 'buy' : closed === true ? 'close' : 'neither';
+        console.log(`    (the ${winner} won)`);
+        check(
+          `${kind}: ${close} against a buy, ${first} first: one wins, and money moves only on a sale`,
+          [winner, await sale(id), money(), winner === 'buy' ? closed?.key : racer],
+          winner === 'buy'
+            ? ['buy', ['sold', citB], moved(atStart, [10, -10, 0]), 'server.marketplace.notActive']
+            : ['close', ['removed', null], atStart, no('unavailable')]
+        );
+      }
+    }
+
+    step(`${kind}: the framework refuses the money after the listing is claimed`);
+    const retry = await list(A, 'kix521 refused money', 10);
+    for (const [who, calls, what] of [
+      [PEOPLE[2], ['remove'], "2's debit"],
+      [PEOPLE[1], ['add'], "1's credit, and 2 is refunded"]
+    ]) {
+      const held = money();
+      shape.qb.refuse(who, calls);
+      let reply;
+      try {
+        reply = await buy(B, retry, 10);
+      } finally {
+        shape.qb.refuse(who);
+      }
+      check(
+        `${kind}: ${what} refused: payment_failed, the listing back up with no buyer, no money moved`,
+        [reply, await sale(retry), money()],
+        [no('payment_failed'), ['active', null], held]
+      );
+    }
+    const was2 = money();
+    check(
+      `${kind}: with the framework willing again, the same buy goes through`,
+      [await buy(B, retry, 10), await sale(retry), money()],
+      [{ ok: true }, ['sold', citB], moved(was2, [10, -10, 0])]
+    );
+
+    step(`${kind}: the framework refuses 1's credit, and then 2's refund`);
+    const stranded = await list(A, 'kix521 stranded', 10);
+    const was3 = money();
+    shape.qb.refuse(PEOPLE[1], ['add']);
+    shape.qb.refuse(PEOPLE[2], ['add']);
+    let strandedSeen;
+    try {
+      strandedSeen = await buySeen(B, stranded, 10);
+    } finally {
+      shape.qb.refuse(PEOPLE[1]);
+      shape.qb.refuse(PEOPLE[2]);
+    }
+    check(
+      `${kind}: payment_failed, and the claim is kept under 2, who paid 10 that reached nobody`,
+      [strandedSeen[0], await sale(stranded), money(), events(strandedSeen[1])],
+      [no('payment_failed'), ['sold', citB], moved(was3, [0, -10, 0]), []]
+    );
+  }
+
+  step(`${kind}: 1 reads its own listings, and exports its data`);
+  const mine = await call(A, 'marketplace', 'mine', {});
+  check(
+    `${kind}: mine lists the listing 2 bought, and no row carries a buyer`,
+    [
+      mine?.rows?.find((r) => r.id === dear)?.status,
+      mine?.rows?.filter((r) => 'buyer_citizenid' in r).length
+    ],
+    [shape.qb ? 'sold' : 'active', 0]
+  );
+  shape.bundle().__resetPrivacyLimits();
+  const exported = await call(A, 'privacy', 'export');
+  const listings = exported?.categories?.find((c) => c.category === 'marketplace');
+  check(
+    `${kind}: 1's export holds that listing, withholds the buyer, and names 2 nowhere in it`,
+    [
+      listings?.rows?.some((r) => r.id === dear),
+      listings?.withheld?.includes('buyer_citizenid'),
+      listings?.rows?.filter((r) => 'buyer_citizenid' in r).length,
+      JSON.stringify(listings ?? null).includes(citB)
+    ],
+    [true, true, 0, false]
+  );
 };
 
 /* ------------------------------------------------------------------ inbox paging */
@@ -4181,6 +4516,8 @@ const runShape = async (db, kind) => {
     await flow(shape, 'inboxPaging', () => runInboxPaging(shape, live));
     await flow(shape, 'instants', () => runInstants(shape, live));
     await flow(shape, 'instantsInbox', () => runInstantsInbox(shape, live));
+    // Held to every push each buy causes, so no ambient tick may land inside one.
+    await quiet(shape, () => flow(shape, 'marketplaceBuy', () => runMarketplaceBuy(shape, live)));
     /*
      * The matrix diffs every table around each attack, so no wall-clock tick may write while it
      * runs: Hodlr's 30 s price snapshot landed between two snapshots once and read as
@@ -4217,7 +4554,17 @@ const EXPECTED_FAILURE_LINES = [
   // MICA-148's hodlrJump flow empties the price history while 1 holds a coin, on qb, to prove a
   // jump does nothing with the market closed; the restore refusing to reopen at error level is
   // the behaviour that case rests on, and the flow asserts the market stayed closed.
-  'hodlr has holdings but no price history; market stays closed'
+  'hodlr has holdings but no price history; market stays closed',
+  // MICA-521's marketplaceBuy flow has the qb core refuse the seller's credit after a claim, on
+  // purpose, to prove the buyer is refunded and the listing reopened; `Payments` warning that the
+  // credit failed and was refunded is the behaviour that case asserts. No other flow fails one.
+  '[Payments] Credit to ',
+  // The same flow then refuses the credit and the refund both, on qb, to prove a stranded payment
+  // keeps the claim: `Payments` logging the stranded money at error level is that case's premise.
+  '[Payments] STRANDED ',
+  // And Marketplace logging, at error level, that it kept the listing sold for staff is the
+  // behaviour that case asserts.
+  'is kept sold under '
 ];
 
 const main = async () => {

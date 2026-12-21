@@ -16,6 +16,19 @@
   "text": "Text",
   "mineEmptyTitle": "No listings yet",
   "mineEmptyDescription": "Post something from the Feed.",
-  "markSold": "Mark Sold",
-  "remove": "Remove"
+  "closeListing": "Close listing",
+  "buy": "Buy for ${price}",
+  "buyConfirmTitle": "Buy {title}?",
+  "buyConfirmMessage": "${price} leaves your bank account and goes to the seller.",
+  "buyConfirm": "Pay ${price}",
+  "bought": "You bought {title}",
+  "statusSold": "Sold",
+  "buyCouldNotConfirm": "Couldn't confirm the purchase. Check your bank before trying again.",
+  "buyRefusedUnavailable": "This listing is no longer available.",
+  "buyRefusedOwnListing": "You can't buy your own listing.",
+  "buyRefusedFree": "This listing is free; there's nothing to pay.",
+  "buyRefusedExceedsLimit": "That's more than a single payment can move.",
+  "buyRefusedInsufficientFunds": "Not enough money in your bank account.",
+  "buyRefusedSellerOffline": "The seller isn't around right now. Try again later.",
+  "buyRefusedPaymentFailed": "The payment didn't go through. Check your bank before trying again."
 }

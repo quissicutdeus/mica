@@ -10,22 +10,28 @@ import type { AppProps } from '@mica/sdk';
 
 const marketplaceMock = vi.hoisted(() => {
   const empty = { rows: [], nextCursor: null };
-  const store = { subscribe: (fn: (v: typeof empty) => void) => (fn(empty), () => {}) };
+  const store = () => ({
+    subscribe: (fn: (v: typeof empty) => void) => (fn(empty), () => {}),
+    update: vi.fn()
+  });
   return {
-    feedStore: store,
-    mineStore: store,
+    feedStore: store(),
+    mineStore: store(),
     loadFeed: vi.fn().mockResolvedValue(undefined),
     loadMine: vi.fn().mockResolvedValue(undefined),
     searchListings: vi.fn().mockResolvedValue(empty),
     viewListing: vi.fn()
   };
 });
+const toastMock = vi.hoisted(() => ({ show: vi.fn() }));
 vi.mock('@mica/sdk', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useMarketplace: () => marketplaceMock
+  useMarketplace: () => marketplaceMock,
+  usePhoneNotification: () => ({ toast: toastMock })
 }));
 
 import Marketplace from './index.svelte';
+import { deliverAppEvent } from '../../shell/state/appEvents';
 
 const listing = (id: number, title: string) => ({
   id,
@@ -95,5 +101,30 @@ describe('Marketplace', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
     await waitFor(() => screen.getByPlaceholderText('Search listings'));
     expect(onback).not.toHaveBeenCalled();
+  });
+
+  /**
+   * MICA-521: the seller's push. My Listings and the feed are edited from it; the toast is the
+   * push's own `notify`, raised by the shell, so the app adds none and the seller is told once.
+   */
+  it('a sold push updates both lists and raises no second toast', async () => {
+    renderApp(Marketplace, { id: 'marketplace' });
+    deliverAppEvent({
+      app: 'marketplace',
+      event: 'sold',
+      payload: { id: 1, title: 'Dirt Bike', price: 4500 },
+      at: Date.now()
+    });
+    await waitFor(() => expect(marketplaceMock.mineStore.update).toHaveBeenCalledTimes(1));
+    expect(marketplaceMock.feedStore.update).toHaveBeenCalledTimes(1);
+    expect(toastMock.show).not.toHaveBeenCalled();
+  });
+
+  it('a malformed sold push changes nothing', async () => {
+    renderApp(Marketplace, { id: 'marketplace' });
+    deliverAppEvent({ app: 'marketplace', event: 'sold', payload: { id: 'x' }, at: Date.now() });
+    await Promise.resolve();
+    expect(toastMock.show).not.toHaveBeenCalled();
+    expect(marketplaceMock.mineStore.update).not.toHaveBeenCalled();
   });
 });

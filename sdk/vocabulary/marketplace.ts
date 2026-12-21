@@ -19,3 +19,23 @@ export interface CreateListingInput {
   description: string;
   attachments: { photo_id: number }[];
 }
+
+/**
+ * What `buy` answers (MICA-521): the contract's own output, `marketplaceContract.buy`,
+ * written out so a hover reads as the answer rather than as schema internals.
+ * `permissions.test.ts` holds the two equal, so neither can move alone. Not re-exported from
+ * a barrel: `buy` is core only, so no add-on ever meets it.
+ */
+export type BuyListingOutcome =
+  | { ok: true }
+  | {
+      ok: false;
+      reason:
+        | 'unavailable'
+        | 'own_listing'
+        | 'free'
+        | 'exceeds_limit'
+        | 'insufficient_funds'
+        | 'seller_offline'
+        | 'payment_failed';
+    };

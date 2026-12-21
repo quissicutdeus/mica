@@ -27,6 +27,23 @@ import { who } from './who';
  * the most obviously forgeable request in the phone.
  */
 
+const TRANSFER_MAX_CONVAR = 'mica_bank_transfer_max';
+const DEFAULT_TRANSFER_MAX = 50_000;
+
+/**
+ * The most one player-initiated payment between two players may move: a Bank send, and a
+ * Marketplace buy (MICA-521). One ceiling for both, because both are the same hole in an
+ * economy, and a listing priced above it would otherwise be a send the Bank refuses, made by
+ * another door. Read per call, so a server owner's `setr` applies at once.
+ *
+ * `transfer` itself does not apply it: a server-side caller (an invoice a job script raised, a
+ * payroll) decides its own amount, and this is the bound on what a player's tap may ask for.
+ */
+export const transferMax = (): number => {
+  const raw = Number.parseInt(GetConvar(TRANSFER_MAX_CONVAR, String(DEFAULT_TRANSFER_MAX)), 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TRANSFER_MAX;
+};
+
 export type PaymentOutcome =
   | { ok: true; from: string; to: string; amount: number }
   /**
@@ -76,6 +93,32 @@ export interface TransferRequest {
   /** Why, for the log. Not player-facing. */
   reason: string;
 }
+
+/**
+ * What `transfer` would refuse right now, without moving anything: the payer or the payee not
+ * connected, or the payer short. `null` when it would go ahead (MICA-521).
+ *
+ * For a caller that writes something of its own before paying (a Marketplace claim), so the
+ * refusals a player can cause on purpose are answered before that write rather than undone after
+ * it. It decides nothing on its own: `transfer` asks every question again, with no yield before
+ * its debit, and a caller must still handle a refusal from it.
+ */
+export const transferRefusal = (
+  request: Omit<TransferRequest, 'reason'>
+): Extract<PaymentOutcome, { ok: false }>['reason'] | null => {
+  const { from, to, amount } = request;
+  const account = request.account ?? 'bank';
+  if (!Number.isInteger(amount) || amount <= 0) return 'invalid_amount';
+  if (!from || !to || from === to) return 'same_player';
+  const payerSource = FrameworkBridge.getSourceByCitizenId(from);
+  if (payerSource === null) return 'payer_offline';
+  if (FrameworkBridge.getSourceByCitizenId(to) === null) return 'recipient_offline';
+  const payer = FrameworkBridge.getPlayer(payerSource);
+  if (!payer) return 'payer_offline';
+  const balance = payer.getMoney(account);
+  if (!Number.isFinite(balance) || balance < amount) return 'insufficient_funds';
+  return null;
+};
 
 /**
  * Debit one player and credit another.

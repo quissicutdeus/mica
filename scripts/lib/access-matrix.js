@@ -314,6 +314,18 @@ const CASES = {
     discloses: ['seller_phone'],
     why: '`view` hands out the number the listing was posted from as its contact, on purpose (MICA-284); the feed and search never do'
   },
+  'marketplace:buy.id': {
+    byDesign:
+      "buying somebody's listing is the feature: the seller is paid, and the row names the buyer",
+    complete: async ({ call, rowId }, payload) => ({
+      ...payload,
+      price: (await call('attacker', 'marketplace', 'view', { id: rowId }))?.price
+    }),
+    mayChange: ['mica_marketplace.status', 'mica_marketplace.buyer_citizenid'],
+    undrivable: 'standalone has no money, so no buy goes through and the listing is never sold',
+    shapes: ['standalone'],
+    why: 'a buy is at the price the buyer was shown, read off the public `view`; a sale moves the listing to `sold` and names the buyer on the seller’s row (MICA-521)'
+  },
   'reports:create.targetId': {
     table: 'mica_blabber',
     byDesign: "reporting somebody's content is the feature; the report row is the reporter's"
@@ -483,21 +495,21 @@ export const RAW_HANDLERS = {
 /** Per shape, exactly. A new id field moves these, on purpose: decide its case, then the count. */
 export const MATRIX_COUNTS = {
   standalone: {
-    cases: 131,
+    cases: 132,
     refused: 94,
     stripped: 3,
     silent: 18,
     byDesign: 29,
     controls: 94,
     memberControls: 16,
-    undrivable: 8
+    undrivable: 9
   },
   qb: {
-    cases: 131,
+    cases: 132,
     refused: 97,
     stripped: 3,
     silent: 18,
-    byDesign: 29,
+    byDesign: 30,
     controls: 97,
     memberControls: 16,
     undrivable: 5

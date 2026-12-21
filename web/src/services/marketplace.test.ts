@@ -17,6 +17,8 @@ const serviceMock = vi.hoisted(() => ({ call: vi.fn() }));
 import type * as UseServiceModule from '../../../sdk/host/useService';
 void (null as unknown as typeof UseServiceModule);
 vi.mock('../../../sdk/host/useService', () => ({ useService: () => serviceMock }));
+const callMock = vi.hoisted(() => vi.fn());
+vi.mock('../nui/call', () => ({ call: callMock }));
 
 import {
   cachedListings,
@@ -27,8 +29,10 @@ import {
   loadMine,
   postListing,
   markSold,
-  removeListing
+  removeListing,
+  buy
 } from './marketplace';
+import { marketplaceContract } from '@mica/shared/contracts/marketplace';
 
 describe('marketplace client store', () => {
   beforeEach(() => {
@@ -70,11 +74,34 @@ describe('marketplace client store', () => {
     expect(get(feedStore).rows[0].id).toBe(3);
   });
 
-  it('markSold updates the row status in mineStore optimistically on success', async () => {
+  // MICA-521: the typed call, with the price the buyer was shown, never one re-read.
+  it('buy sends the id and the shown price through the contract and drops a bought row', async () => {
+    feedStore.set({ rows: [{ id: 2, status: 'active' } as any], nextCursor: null });
+    callMock.mockResolvedValue({ ok: true });
+    await expect(buy(2, 150)).resolves.toEqual({ ok: true });
+    expect(callMock).toHaveBeenCalledWith(marketplaceContract, 'buy', { id: 2, price: 150 });
+    expect(get(feedStore).rows).toEqual([]);
+  });
+
+  it('buy leaves the feed alone and hands back the reason when refused', async () => {
+    feedStore.set({ rows: [{ id: 2, status: 'active' } as any], nextCursor: null });
+    callMock.mockResolvedValue({ ok: false, reason: 'insufficient_funds' });
+    await expect(buy(2, 150)).resolves.toEqual({ ok: false, reason: 'insufficient_funds' });
+    expect(get(feedStore).rows).toHaveLength(1);
+  });
+
+  // A lost reply is not one of the contract's refusals; inventing one would be a lie.
+  it('buy throws, rather than naming a reason, when the reply never comes', async () => {
+    callMock.mockRejectedValue(new Error('timeout'));
+    await expect(buy(2, 150)).rejects.toThrow('timeout');
+  });
+
+  // MICA-521: `markSold` is no longer a sale; the server ends the listing as `remove` does.
+  it('markSold reads the row as removed, not sold, on success', async () => {
     mineStore.set({ rows: [{ id: 1, status: 'active' } as any], nextCursor: null });
     serviceMock.call.mockResolvedValue(true);
     await markSold(1);
-    expect(get(mineStore).rows[0].status).toBe('sold');
+    expect(get(mineStore).rows[0].status).toBe('removed');
   });
 
   it('markSold leaves the row alone when the server refuses', async () => {

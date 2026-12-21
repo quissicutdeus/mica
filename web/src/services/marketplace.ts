@@ -4,6 +4,9 @@
 
 import { derived, get, writable } from 'svelte/store';
 import { useService } from '../../../sdk/host/useService';
+import { call } from '../nui/call';
+import { marketplaceContract } from '@mica/shared/contracts/marketplace';
+import type { ActionOutput } from '@mica/shared/contract';
 import type { Listing } from '@mica/shared/types';
 import type { CreateListingInput, ListingPage } from '@mica/sdk';
 
@@ -81,9 +84,34 @@ const setMineStatus = (id: number, status: Listing['status']): void => {
   }));
 };
 
+const dropFromFeed = (id: number): void => {
+  feedStore.update((page) => ({ ...page, rows: page.rows.filter((row) => row.id !== id) }));
+};
+
+/** What a `buy` answers: `{ ok: true }`, or the one reason it was refused (MICA-521). */
+export type BuyOutcome = ActionOutput<typeof marketplaceContract, 'buy'>;
+
+/**
+ * Buy a listing at `price`, the price the buyer was shown (MICA-521). On success the listing
+ * leaves the public feed, which holds only `active` rows; a refusal changes nothing here.
+ *
+ * Not a `callOr`: a transport failure is not a refusal, and inventing one of the contract's
+ * reasons for it would tell the buyer something the server never said. It throws, and the
+ * caller says the buy could not be confirmed.
+ */
+export const buy = async (id: number, price: number): Promise<BuyOutcome> => {
+  const outcome = await call(marketplaceContract, 'buy', { id, price });
+  if (outcome.ok) dropFromFeed(id);
+  return outcome;
+};
+
+/**
+ * Kept for the published facet, and no longer a sale (MICA-521): the server ends the listing
+ * as `remove` does, so the row reads `removed` here too.
+ */
 export const markSold = async (id: number): Promise<boolean> => {
   const ok = await service().call<boolean>('markSold', { id }, false);
-  if (ok) setMineStatus(id, 'sold');
+  if (ok) setMineStatus(id, 'removed');
   return ok;
 };
 

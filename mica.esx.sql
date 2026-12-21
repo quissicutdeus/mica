@@ -693,12 +693,14 @@ CREATE TABLE IF NOT EXISTS `mica_marketplace` (
     `price` int(11) NOT NULL,
     `description` text NOT NULL,
     `seller_phone` varchar(16) DEFAULT NULL,
+    `buyer_citizenid` varchar(60) DEFAULT NULL,
     `status` ENUM('active', 'sold', 'removed', 'moderated', 'deleted', 'erased') NOT NULL DEFAULT 'active',
     `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     KEY `status` (`status`),
-    KEY `citizenid_status` (`citizenid`, `status`)
+    KEY `citizenid_status` (`citizenid`, `status`),
+    KEY `buyer_citizenid` (`buyer_citizenid`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `mica_marketplace_attachments` (

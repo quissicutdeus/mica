@@ -59,6 +59,8 @@ import * as addOnHooks from './host/iframe/addOnHooks';
 import * as hostHooks from './host/index';
 import type * as addOnBarrel from './addon';
 import type { Facets } from './host/facets';
+import type { ActionOutput } from '@mica/shared/contract';
+import type { marketplaceContract } from '@mica/shared/contracts/marketplace';
 import { facets, registerFacet, resetHostsForTest } from './host/current';
 import { createInProcessHost } from './host/inProcess/createInProcessHost';
 import type { ToFrame } from './host/iframe/messages';
@@ -466,6 +468,23 @@ describe('every reachable facet declares its members (MICA-196)', () => {
     expect(members).not.toContain('numberFormat');
   });
 
+  it('keeps buy (MICA-521) off the add-on allowlist, though marketplace is open to add-ons', () => {
+    // `buy` moves the player's bank money. The rest of the facet stays reachable.
+    const members = membersOfFacet('marketplace') ?? [];
+    expect(members).not.toContain('buy');
+    expect(members).toContain('markSold');
+    expect(ADD_ON_REFUSED_PERMISSIONS).not.toContain('marketplace');
+    // The facet's answer is the contract's answer, written out once for a readable hover.
+    // Assignable both ways rather than identical: `ObjectOutput` is an intersection, so
+    // the two are never the same type, only the same set of values. A reason added or
+    // dropped on either side fails one direction.
+    type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+    type FacetAnswer = Awaited<ReturnType<ReturnType<Facets['marketplace']>['buy']>>;
+    type ContractAnswer = ActionOutput<typeof marketplaceContract, 'buy'>;
+    const same: Same<FacetAnswer, ContractAnswer> = true;
+    expect(same).toBe(true);
+  });
+
   it('has no row for a facet that is denied outright, or that is not a facet at all', () => {
     // A row for a denied facet reads as "these members are reachable" and is never true —
     // `requireMember` refuses the facet before it ever looks at the row.
@@ -717,7 +736,8 @@ describe('an add-on can name only what the shell will answer', () => {
 
   /**
    * Every `facet.member` hidden from an add-on, frozen: the finding's 29 plus the 5 above,
-   * MICA-433's nine — all of `admin` and `reports` — and MICA-441's six, all of `bank`.
+   * MICA-433's nine — all of `admin` and `reports` — MICA-441's six, all of `bank`, and
+   * MICA-521's `marketplace.buy`.
    */
   const CORE_ONLY = [
     'admin.isAdmin',
@@ -749,6 +769,7 @@ describe('an add-on can name only what the shell will answer', () => {
     'lockScreenWrite.setAutoLockPolicy',
     'lockScreenWrite.setPasscode',
     'mail.addReceivedMail',
+    'marketplace.buy',
     'messages.addReceivedMessage',
     'notificationSettingsWrite.clearAppNotificationPolicy',
     'notificationSettingsWrite.setAppNotificationPolicy',
@@ -779,7 +800,7 @@ describe('an add-on can name only what the shell will answer', () => {
     type Derived = { [F in FacetWithCoreOnly]: `${F}.${CoreOnlyMember<F>}` }[FacetWithCoreOnly];
     const exact: Equal<Derived, (typeof CORE_ONLY)[number]> = true;
     expect(exact).toBe(true);
-    expect(CORE_ONLY).toHaveLength(53);
+    expect(CORE_ONLY).toHaveLength(54);
 
     // The runtime half of the same claim: on neither list a frame is answered from.
     const answered = CORE_ONLY.filter((key) => {
@@ -871,7 +892,7 @@ describe('an add-on can name only what the shell will answer', () => {
   it('re-types the hook of every facet with a core-only member, and only those', () => {
     const exact: Equal<keyof typeof addOnHooks, HookOf<FacetWithCoreOnly>> = true;
     expect(exact).toBe(true);
-    expect(Object.keys(addOnHooks)).toHaveLength(13);
+    expect(Object.keys(addOnHooks)).toHaveLength(14);
     for (const [name, hook] of Object.entries(addOnHooks)) {
       expect(hook, `${name} must be the core hook itself, only re-typed`).toBe(
         hostHooks[name as keyof typeof hostHooks]
@@ -899,6 +920,10 @@ describe('an add-on can name only what the shell will answer', () => {
     // @ts-expect-error — MICA-441: `sendMoney` moves the player's money, so it is core only.
     type SendMoney = ReturnType<typeof addOnBarrel.useBank>['sendMoney'];
     type CoreSendMoney = ReturnType<typeof hostHooks.useBank>['sendMoney'];
+    // @ts-expect-error — MICA-521: `buy` moves the player's bank money, so it is core only.
+    type Buy = ReturnType<typeof addOnBarrel.useMarketplace>['buy'];
+    type CoreBuy = ReturnType<typeof hostHooks.useMarketplace>['buy'];
+    type MarkSold = ReturnType<typeof addOnBarrel.useMarketplace>['markSold'];
     // @ts-expect-error — MICA-445: Settings-only, like `setLocale`.
     type SetNumberFormat = ReturnType<typeof addOnBarrel.useLocale>['setNumberFormat'];
     type CoreSetNumberFormat = ReturnType<typeof hostHooks.useLocale>['setNumberFormat'];
@@ -914,6 +939,9 @@ describe('an add-on can name only what the shell will answer', () => {
       CoreSetBinding?,
       SendMoney?,
       CoreSendMoney?,
+      Buy?,
+      CoreBuy?,
+      MarkSold?,
       SetNumberFormat?,
       CoreSetNumberFormat?,
       NumberFormatChoice?,

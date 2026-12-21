@@ -1408,9 +1408,9 @@ describe('the derivation is not vacuous', () => {
       entries.filter((entry) => match.test(entry.via)).length;
     // Pinned, so a scan that quietly stops finding handlers fails here first.
     expect(count(server.entries, /: mica:server:/), 'raw mica:server:* net events').toBe(9);
-    expect(count(server.entries, /: registerEvent /), 'endpoint actions').toBe(155);
+    expect(count(server.entries, /: registerEvent /), 'endpoint actions').toBe(156);
     expect(count(server.entries, /: registerGeneric /), 'generic CRUD actions').toBe(4);
-    expect(server.entries.length, 'every server entry').toBe(172);
+    expect(server.entries.length, 'every server entry').toBe(173);
     // MICA-466's census counts the same 22 registration sites (`hostileNuiPayloads.test.ts`).
     expect(client.entries.length, 'NUI callbacks').toBe(22);
   });

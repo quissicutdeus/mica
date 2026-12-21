@@ -32,7 +32,12 @@ vi.mock('../lib/FrameworkBridge', () => ({
 }));
 
 const transferMock = vi.hoisted(() => vi.fn());
-vi.mock('../lib/Payments', () => ({ transfer: transferMock }));
+// The real ceiling (it lives in Payments since MICA-521), so the cap case below still reads the
+// convar it stubs; only the money movement is faked.
+vi.mock('../lib/Payments', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/Payments')>()),
+  transfer: transferMock
+}));
 
 import '../services/Bank';
 import { installTestPhone, NOT_HELD_REPLY, refusePhone } from './phoneStub';

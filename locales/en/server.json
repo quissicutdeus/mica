@@ -37,6 +37,7 @@
   "marketplace.listingGone": "That listing is no longer available.",
   "marketplace.notActive": "Only an active listing can change status.",
   "marketplace.notYours": "That listing is not yours to change.",
+  "marketplace.priceOverLimit": "A listing can't be priced above ${max}.",
   "marketplace.titleRequired": "A listing needs a title.",
   "privacy.busy": "Already working on that. Try again in a moment.",
   "privacy.confirmRequired": "Type {word} to confirm.",

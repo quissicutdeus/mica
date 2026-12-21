@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * The add-on barrel's own types for the thirteen hooks whose facet carries a member only a
+ * The add-on barrel's own types for the fourteen hooks whose facet carries a member only a
  * core app can call.
  *
  * `Facets` is one type for both sides, and every hook in `host/` returns its facet's whole
@@ -32,6 +32,7 @@ import { useKeybindsWrite as coreKeybindsWrite } from '../useKeybindsWrite';
 import { useLocale as coreLocale } from '../useLocale';
 import { useLockScreenWrite as coreLockScreenWrite } from '../useLockScreenWrite';
 import { useMail as coreMail } from '../useMail';
+import { useMarketplace as coreMarketplace } from '../useMarketplace';
 import { useMessages as coreMessages } from '../useMessages';
 import { useNotificationSettingsWrite as coreNotificationSettingsWrite } from '../useNotificationSettingsWrite';
 import { useReports as coreReports } from '../useReports';
@@ -59,6 +60,8 @@ export const useLocale: ForAddOn<typeof coreLocale, 'locale'> = coreLocale;
 export const useLockScreenWrite: ForAddOn<typeof coreLockScreenWrite, 'lockScreenWrite'> =
   coreLockScreenWrite;
 export const useMail: ForAddOn<typeof coreMail, 'mail'> = coreMail;
+/** MICA-521: less `buy`, which moves the player's bank money. Browsing and posting stay. */
+export const useMarketplace: ForAddOn<typeof coreMarketplace, 'marketplace'> = coreMarketplace;
 export const useMessages: ForAddOn<typeof coreMessages, 'messages'> = coreMessages;
 export const useNotificationSettingsWrite: ForAddOn<
   typeof coreNotificationSettingsWrite,

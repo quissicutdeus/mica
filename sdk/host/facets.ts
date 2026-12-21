@@ -68,7 +68,7 @@ import type {
   WallpaperPreset,
   WallpaperState
 } from '../vocabulary/display';
-import type { CreateListingInput, ListingPage } from '../vocabulary/marketplace';
+import type { BuyListingOutcome, CreateListingInput, ListingPage } from '../vocabulary/marketplace';
 import type { DeletedMediaItem } from '../vocabulary/media';
 import type { DirectMessage, DirectMessageThread } from '../vocabulary/directMessages';
 import type { IncomingMessage, UIConversation, UIMessage } from '../vocabulary/messages';
@@ -762,6 +762,19 @@ export interface Facets {
       | null
     >;
     postListing: (input: CreateListingInput) => Promise<Listing>;
+    /**
+     * MICA-521: buy listing `id` at `price`, the price the buyer was shown — the server
+     * charges only that, so pass the listing's own `price`, never a typed number. Moves the
+     * player's bank money, so it is **core only**: not on `FACET_MEMBERS`, omitted from the
+     * add-on barrel, and refused by the shell to a frame, though `marketplace` is a
+     * permission an add-on may declare. Answers `{ ok: true }` or `{ ok: false, reason }`;
+     * the reasons are the contract's closed list.
+     */
+    buy: (id: number, price: number) => Promise<BuyListingOutcome>;
+    /**
+     * Ends the caller's own listing, as `removeListing` does. Since MICA-521 it is not a sale:
+     * no buyer is recorded and no money moves. Kept under its published name.
+     */
     markSold: (id: number) => Promise<boolean>;
     removeListing: (id: number) => Promise<boolean>;
   };

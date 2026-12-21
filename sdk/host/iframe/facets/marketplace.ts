@@ -19,6 +19,9 @@ export function marketplace(): Twin {
     loadMine: fn('marketplace', [], 'loadMine'),
     viewListing: fn('marketplace', [], 'viewListing'),
     postListing: fn('marketplace', [], 'postListing'),
+    // MICA-521: wired for shape only, like `bank.sendMoney`; `FACET_MEMBERS` does not name
+    // it, so the shell refuses it as core only. No add-on moves the player's money.
+    buy: fn('marketplace', [], 'buy'),
     markSold: fn('marketplace', [], 'markSold'),
     removeListing: fn('marketplace', [], 'removeListing')
   };

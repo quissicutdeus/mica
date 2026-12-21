@@ -8,7 +8,7 @@ import { BankingBridge } from '../lib/BankingBridge';
 import { FrameworkBridge } from '../lib/FrameworkBridge';
 import { phoneNumberFrom } from '../lib/netGuard';
 import { bankContract } from '@mica/shared/contracts/bank';
-import { transfer, type PaymentOutcome } from '../lib/Payments';
+import { transfer, transferMax, type PaymentOutcome } from '../lib/Payments';
 import { Transaction } from '@mica/shared/types';
 
 /** Why a transfer failed, as `Payments` names it. */
@@ -35,15 +35,6 @@ const app = new ServiceEndpoint<Transaction, typeof bankContract>('bank', null, 
 app.registerEvent('getTransactions', async (source, cbId, data, citizenid) => {
   return BankingBridge.getHistory(citizenid);
 });
-
-const TRANSFER_MAX_CONVAR = 'mica_bank_transfer_max';
-const DEFAULT_TRANSFER_MAX = 50_000;
-
-/** The configured per-transfer ceiling, or the default. Read per call, like every other convar here. */
-const transferMax = (): number => {
-  const raw = Number.parseInt(GetConvar(TRANSFER_MAX_CONVAR, String(DEFAULT_TRANSFER_MAX)), 10);
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TRANSFER_MAX;
-};
 
 /**
  * A note is player-supplied and never player-facing — it only ever reaches

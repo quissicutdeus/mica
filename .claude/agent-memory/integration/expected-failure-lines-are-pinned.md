@@ -25,3 +25,10 @@ the unit tests that read that file as text: `logGate.test.ts` for
 test-endpoints.js, and `integrationRunner.test.ts` for
 `integration/scenarios/logGate.ts`. See also
 [[break-every-predicate-the-refusal-rests-on]].
+
+**An entry with a quote in it escapes the pin.** The test counts only lines
+matching `/^\s*'/`, so a substring that contains `'` (Prettier writes it
+double-quoted) is neither counted nor held to its reason comment. MICA-521's
+first entry, `"failed for 'Marketplace listing"`, left the pin green at 2. Write
+entries as quote-free substrings (`'[Payments] Credit to '`); widening the
+test's filter is the server lane's file.

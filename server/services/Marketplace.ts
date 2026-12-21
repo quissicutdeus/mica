@@ -18,7 +18,9 @@ import { numberOfPhone } from '../lib/phoneNumbers';
 import { syncNumber } from './PhoneNumbers';
 import { traceOf } from '../lib/sqlErrors';
 import { who } from '../lib/who';
-import { columnList, instantAs } from '../lib/instants';
+import { columnList } from '../lib/instants';
+import { transfer, transferMax, transferRefusal, type PaymentOutcome } from '../lib/Payments';
+import { appEventChannel } from '../lib/appEvents';
 
 /**
  * Marketplace: a gray-market listings feed.
@@ -34,9 +36,9 @@ import { columnList, instantAs } from '../lib/instants';
  *
  * Editing title/price/description after posting is not supported. `write: 'owner'`
  * exists here only for the `markSold`/`remove` status transitions in the custom
- * actions below — there is no generic `update` a client can reach, and those two
- * actions are the only writes this table permits, hand-validated rather than
- * generic-CRUD.
+ * actions below — there is no generic `update` a client can reach. The one write by
+ * somebody other than the seller is `buy` (MICA-521), which moves the money first-claimed
+ * and names the buyer; it is the only thing that makes a listing `sold`.
  */
 export const marketplace = defineService<Listing, typeof marketplaceContract>({
   contract: marketplaceContract,
@@ -49,8 +51,10 @@ export const marketplace = defineService<Listing, typeof marketplaceContract>({
   // nothing here produces it — `disableDelete` below keeps the generic path unreachable, so
   // 'removed' (this app's own seller-initiated takedown, via the `remove` action) is the only
   // real "gone" state a listing can reach short of moderation.
-  // No explicit `indexes` — every table already carries `citizenid_status`, which is exactly
-  // the (owner, status) pair both `mine` and the status-transition guard below need.
+  // Every table already carries `citizenid_status`, which is exactly the (owner, status) pair
+  // both `mine` and the status-transition guard below need. `buyer_citizenid` is the one more:
+  // the column names a second player, and any read by that player (a privacy pass, a later
+  // "what I bought") would otherwise scan the table.
   statuses: ['active', 'sold', 'removed', 'moderated', 'deleted'],
   schema: {
     title: { type: 'string', length: 100, notNull: true },
@@ -68,8 +72,20 @@ export const marketplace = defineService<Listing, typeof marketplaceContract>({
      * the owner column. Null on a listing posted before the column existed, which `view`
      * answers with no number at all rather than with whatever the seller is on today.
      */
-    seller_phone: { type: 'string', length: 16, private: true, clientWritable: false }
+    seller_phone: { type: 'string', length: 16, private: true, clientWritable: false },
+    /**
+     * Who bought it (MICA-521): written by `buy`, in the same statement that claims the listing
+     * `sold`, and nowhere else. Null on every listing that was never bought, which includes
+     * every `sold` row from before this column: those were the seller's own word, and nothing
+     * counts them as sales.
+     *
+     * Another player's citizenid on the seller's row, so it leaves the server in no reply:
+     * `private` keeps it out of the feed and search projections, `mine` names its columns
+     * without it, and the privacy export withholds it as a citizenid column.
+     */
+    buyer_citizenid: { type: 'string', citizenId: true, private: true, clientWritable: false }
   },
+  indexes: [{ name: 'buyer_citizenid', columns: ['buyer_citizenid'] }],
   /**
    * Every action below is custom: `create` needs to resolve and cap attachments,
    * `markSold`/`remove` need owner + status-transition guards the generic `update`
@@ -177,6 +193,14 @@ app.registerEvent('create', async (source, cbId, data, citizenid, player) => {
   const title = data.title.trim();
   const description = data.description.trim();
   const price = data.price;
+  // MICA-521: a listing is bought through `transfer`, under the ceiling every player-to-player
+  // payment has, so one priced above it could be posted and never bought.
+  const ceiling = transferMax();
+  if (price > ceiling)
+    throw new PlayerFacingError(`A listing can't be priced above $${ceiling}.`, {
+      key: 'server.marketplace.priceOverLimit',
+      params: { max: ceiling }
+    });
   if (!title)
     throw new PlayerFacingError('A listing needs a title.', {
       key: 'server.marketplace.titleRequired'
@@ -306,6 +330,15 @@ app.registerEvent('search', async (source, cbId, data) => {
   return { rows: page, nextCursor: hasMore ? page[page.length - 1].id : null };
 });
 
+/**
+ * What `mine` selects: every column but `buyer_citizenid`, which names another player
+ * (MICA-521). A list rather than `*`, so a column added later is a decision here, not a leak.
+ */
+const MINE_COLUMNS = columnList(
+  marketplace.resolved,
+  marketplace.resolved.columns.filter((column) => column !== 'buyer_citizenid')
+);
+
 /** The caller's own listings, every status — My Listings. Not a public read: full rows. */
 app.registerEvent('mine', async (source, cbId, data, citizenid) => {
   const { limit, cursor } = pageBounds(data, paging);
@@ -316,7 +349,7 @@ app.registerEvent('mine', async (source, cbId, data, citizenid) => {
   params.push(limit + 1);
 
   const rows = await Database.query<any[]>(
-    `SELECT *, ${instantAs('created_at')}, ${instantAs('updated_at')} FROM \`mica_marketplace\`
+    `SELECT ${MINE_COLUMNS} FROM \`mica_marketplace\`
      WHERE \`citizenid\` = ?${cursorClause}
      ORDER BY \`id\` DESC
      LIMIT ?`,
@@ -373,7 +406,7 @@ const requireOwnedActiveListing = async (id: number, citizenid: string): Promise
 const transitionActiveListing = async (
   id: number,
   citizenid: string,
-  next: 'sold' | 'removed'
+  next: 'removed'
 ): Promise<boolean> =>
   await Database.update(
     'UPDATE `mica_marketplace` SET `status` = ? ' +
@@ -382,7 +415,8 @@ const transitionActiveListing = async (
   );
 
 /**
- * Something that reacts to a completed sale: Hodlr's coin, since MICA-148. Registered by the app
+ * Something that reacts to a completed sale: Hodlr's coin, since MICA-148. A sale is a paid
+ * `buy` and nothing else (MICA-521): the seller ending a listing is not one, under either name. Registered by the app
  * that reacts, from its own file, because Marketplace is core and core does not name an add-on
  * (`sdk/coreBoundary.test.ts`): with nothing registered a sale does nothing beyond itself.
  *
@@ -403,20 +437,23 @@ export const onListingSold = (listener: SaleListener): void => {
 };
 
 /**
- * Tell each listener about a sale this call just made. Read after the transition, by the same
- * owner and the `sold` it wrote, so only this call's own sale counts; the age is compared on
- * `UNIX_TIMESTAMP(created_at)`, the stored instant, never a wall clock in either zone
- * (MICA-512). Never fails or delays the sale: fire and forget, every error logged.
+ * Tell each listener about a sale this call just made and was paid for. Read after the money
+ * moved, by the seller, the buyer and the `sold` the claim wrote, so only this call's own paid
+ * sale counts: a `sold` row with no buyer (the seller's own word, before MICA-521) never
+ * matches `buyer_citizenid = ?`. The age is compared on `UNIX_TIMESTAMP(created_at)`, the stored
+ * instant, never a wall clock in either zone (MICA-512). Never fails or delays the sale: fire
+ * and forget, every error logged.
  */
-const announceSale = async (id: number, citizenid: string): Promise<void> => {
+const announceSale = async (id: number, seller: string, buyer: string): Promise<void> => {
   for (const listener of saleListeners) {
     try {
       if (!listener.wants()) continue;
       const price = await Database.scalar<number | null>(
         'SELECT `price` FROM `mica_marketplace` ' +
           "WHERE `id` = ? AND `citizenid` = ? AND `status` = 'sold' " +
+          'AND `buyer_citizenid` IS NOT NULL AND `buyer_citizenid` = ? ' +
           'AND UNIX_TIMESTAMP(`created_at`) <= UNIX_TIMESTAMP() - ? LIMIT 1',
-        [id, citizenid, listener.minListedSeconds]
+        [id, seller, buyer, listener.minListedSeconds]
       );
       if (price !== null && price !== undefined) listener.sold(Number(price));
     } catch (e) {
@@ -425,20 +462,12 @@ const announceSale = async (id: number, citizenid: string): Promise<void> => {
   }
 };
 
-app.registerEvent('markSold', async (source, cbId, data, citizenid) => {
-  const id = data.id;
-  await requireOwnedActiveListing(id, citizenid);
-  if (!(await transitionActiveListing(id, citizenid, 'sold'))) {
-    throw new PlayerFacingError('Only an active listing can change status.', {
-      key: 'server.marketplace.notActive'
-    });
-  }
-  void announceSale(id, citizenid);
-  return true;
-});
-
-app.registerEvent('remove', async (source, cbId, data, citizenid) => {
-  const id = data.id;
+/**
+ * The seller ends their own listing: `removed`, no buyer, and never a sale (MICA-521). `remove`
+ * and `markSold` are one action under two names, the second kept because it is a member of the
+ * published `useMarketplace` facet; before MICA-521 it wrote `sold` on the seller's word alone.
+ */
+const closeListing = async (id: number, citizenid: string): Promise<boolean> => {
   await requireOwnedActiveListing(id, citizenid);
   if (!(await transitionActiveListing(id, citizenid, 'removed'))) {
     throw new PlayerFacingError('Only an active listing can change status.', {
@@ -446,4 +475,179 @@ app.registerEvent('remove', async (source, cbId, data, citizenid) => {
     });
   }
   return true;
+};
+
+app.registerEvent('markSold', async (source, cbId, data, citizenid) =>
+  closeListing(data.id, citizenid)
+);
+
+app.registerEvent('remove', async (source, cbId, data, citizenid) =>
+  closeListing(data.id, citizenid)
+);
+
+// ---------------------------------------------------------------------------------------------
+// Buying (MICA-521)
+// ---------------------------------------------------------------------------------------------
+
+type BuyRefusal =
+  | 'unavailable'
+  | 'own_listing'
+  | 'free'
+  | 'exceeds_limit'
+  | 'insufficient_funds'
+  | 'seller_offline'
+  | 'payment_failed';
+
+type BuyOutcome = { ok: true } | { ok: false; reason: BuyRefusal };
+
+const refuse = (reason: BuyRefusal): BuyOutcome => ({ ok: false, reason });
+
+/**
+ * What a buyer is told when `transfer` refuses. Exported for the suite. Everything the buyer
+ * could not act on collapses into `payment_failed`: `payer_offline` cannot happen to a caller
+ * who is calling, `same_player` and `invalid_amount` are refused here before `transfer` runs,
+ * and which half of the framework said no is the server's log's business.
+ */
+export const buyRefusalFor = (
+  reason: Extract<PaymentOutcome, { ok: false }>['reason']
+): BuyRefusal => {
+  if (reason === 'insufficient_funds') return 'insufficient_funds';
+  if (reason === 'recipient_offline') return 'seller_offline';
+  return 'payment_failed';
+};
+
+/**
+ * Claim an active listing for one buyer, at the price they were shown. Every condition the
+ * read checked is folded in again, so of two buyers, or a buyer and the seller closing it, the
+ * one whose UPDATE lands first is the only one that finds a row (MICA-132's shape). Nothing has
+ * moved yet when this answers false.
+ */
+const claimForBuyer = async (id: number, buyer: string, price: number): Promise<boolean> =>
+  await Database.update(
+    "UPDATE `mica_marketplace` SET `status` = 'sold', `buyer_citizenid` = ? " +
+      "WHERE `id` = ? AND `status` = 'active' AND `price` = ? AND `citizenid` <> ?",
+    [buyer, id, price, buyer]
+  );
+
+/**
+ * Hand a claimed listing back when the money did not move. Only this buyer's own claim, and
+ * only while it is still `sold` under that buyer: a moderator's takedown in between is kept.
+ * Logged rather than thrown if it fails, because the buyer's answer is the refusal either way,
+ * and a listing left `sold` with a buyer who paid nothing needs a human to see it.
+ */
+const reopenClaim = async (id: number, buyer: string): Promise<void> => {
+  try {
+    await Database.update(
+      "UPDATE `mica_marketplace` SET `status` = 'active', `buyer_citizenid` = NULL " +
+        "WHERE `id` = ? AND `status` = 'sold' AND `buyer_citizenid` = ?",
+      [id, buyer]
+    );
+  } catch (error) {
+    console.error(
+      `[marketplace] listing ${id} was claimed by ${who(buyer)}, the payment failed, and it ` +
+        'could not be reopened: it reads as sold with nothing paid.',
+      traceOf(error)
+    );
+  }
+};
+
+/** Tell the seller their listing sold. Never at the sale's expense. */
+const tellSeller = (
+  seller: string,
+  listing: { id: number; title: string; price: number }
+): void => {
+  try {
+    appEventChannel('marketplace').push(
+      seller,
+      'sold',
+      { id: listing.id, title: listing.title, price: listing.price },
+      {
+        notify: {
+          type: 'success',
+          title: 'Listing sold',
+          message: `${listing.title} sold for $${listing.price}.`
+        },
+        kind: 'sold',
+        title: 'Listing sold'
+      }
+    );
+  } catch (error) {
+    console.error(
+      `[marketplace] could not tell the seller listing ${listing.id} sold.`,
+      traceOf(error)
+    );
+  }
+};
+
+/**
+ * Buy a listing: the only way one becomes `sold` (MICA-521).
+ *
+ * Ask, then claim, then pay, then reopen if the payment did not land (but not if it stranded
+ * the buyer's money, which keeps the claim for staff): the shape `Invoices`'
+ * `pay` has, with the seller's presence and the buyer's balance asked first, so the refusals
+ * a player can cause on purpose leave the row untouched.
+ * No transaction spans the framework's money and this table, so the claim is what makes two
+ * taps, two buyers, or a buy racing the seller's close move money once at most. `transfer`'s
+ * span from the balance read to the debit has no `await` (MICA-134), so nothing interleaves
+ * between the claim landing and the money moving.
+ *
+ * Every refusal is a reply, not a throw: the contract names each, and the UI says which.
+ */
+app.registerEvent('buy', async (source, cbId, data, buyer): Promise<BuyOutcome> => {
+  const { id, price } = data;
+  const ceiling = transferMax();
+  if (price > ceiling) return refuse('exceeds_limit');
+
+  const row = await Database.single<{
+    citizenid: string;
+    title: string;
+    price: number;
+    status: string;
+  }>('SELECT `citizenid`, `title`, `price`, `status` FROM `mica_marketplace` WHERE `id` = ?', [id]);
+  if (!row || row.status !== 'active' || Number(row.price) !== price) return refuse('unavailable');
+  if (row.citizenid === buyer) return refuse('own_listing');
+  if (price === 0) return refuse('free');
+
+  // Asked before the claim, so the two refusals a player can cause on purpose write nothing:
+  // a buyer with no money tapping Buy would otherwise hold the listing `sold` for every claim
+  // in flight, and every real buyer meanwhile is told it is gone. `transfer` asks both again,
+  // with no yield before its debit, and the reopen below covers anything that changed between.
+  const unpayable = transferRefusal({
+    from: buyer,
+    to: row.citizenid,
+    amount: price,
+    account: 'bank'
+  });
+  if (unpayable) return refuse(buyRefusalFor(unpayable));
+
+  if (!(await claimForBuyer(id, buyer, price))) return refuse('unavailable');
+
+  const outcome = await transfer({
+    from: buyer,
+    to: row.citizenid,
+    amount: price,
+    account: 'bank',
+    reason: `Marketplace listing ${id}`
+  });
+  if (!outcome.ok) {
+    if (outcome.reason === 'stranded') {
+      // The buyer was debited and neither the credit nor the refund landed. The claim stays:
+      // reopening would put the listing up for a second sale and drop the record of who paid,
+      // leaving `Payments`' line as the only trace. Staff settle it from this line and the row.
+      console.error(
+        `[marketplace] listing ${id} is kept sold under ${who(buyer)}: the buyer was debited ` +
+          'and the seller was not paid (stranded). This needs a human.'
+      );
+      return refuse('payment_failed');
+    }
+    await reopenClaim(id, buyer);
+    return refuse(buyRefusalFor(outcome.reason));
+  }
+
+  tellSeller(row.citizenid, { id, title: row.title, price });
+  void announceSale(id, row.citizenid, buyer);
+  return { ok: true };
 });
+
+// A phone in hand, server-side: money leaves the buyer's bank (MICA-339).
+app.requirePhoneFor('buy');

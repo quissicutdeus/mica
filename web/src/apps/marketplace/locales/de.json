@@ -16,6 +16,19 @@
   "text": "Schreiben",
   "mineEmptyTitle": "Noch keine Anzeigen",
   "mineEmptyDescription": "Veröffentliche etwas über den Feed.",
-  "markSold": "Als verkauft markieren",
-  "remove": "Entfernen"
+  "closeListing": "Anzeige schließen",
+  "buy": "Für ${price} kaufen",
+  "buyConfirmTitle": "{title} kaufen?",
+  "buyConfirmMessage": "${price} werden von deinem Bankkonto an den Verkäufer überwiesen.",
+  "buyConfirm": "${price} bezahlen",
+  "bought": "Du hast {title} gekauft",
+  "statusSold": "Verkauft",
+  "buyCouldNotConfirm": "Der Kauf konnte nicht bestätigt werden. Prüfe dein Bankkonto, bevor du es erneut versuchst.",
+  "buyRefusedUnavailable": "Diese Anzeige ist nicht mehr verfügbar.",
+  "buyRefusedOwnListing": "Du kannst deine eigene Anzeige nicht kaufen.",
+  "buyRefusedFree": "Diese Anzeige ist kostenlos, es gibt nichts zu bezahlen.",
+  "buyRefusedExceedsLimit": "Das ist mehr, als eine einzelne Zahlung bewegen kann.",
+  "buyRefusedInsufficientFunds": "Nicht genug Geld auf deinem Bankkonto.",
+  "buyRefusedSellerOffline": "Der Verkäufer ist gerade nicht da. Versuche es später erneut.",
+  "buyRefusedPaymentFailed": "Die Zahlung ist fehlgeschlagen. Prüfe dein Bankkonto, bevor du es erneut versuchst."
 }

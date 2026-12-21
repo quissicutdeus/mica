@@ -11,6 +11,7 @@ import {
   loadMine,
   viewListing,
   postListing,
+  buy,
   markSold,
   removeListing
 } from '../../services/marketplace';
@@ -25,6 +26,11 @@ export function marketplace() {
     loadMine,
     viewListing,
     postListing,
+    /**
+     * Core-only (MICA-521): it moves the caller's money, so `FACET_MEMBERS` leaves it out and
+     * the shell refuses it from an add-on frame.
+     */
+    buy,
     markSold,
     removeListing
   };

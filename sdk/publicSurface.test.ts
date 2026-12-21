@@ -2184,7 +2184,9 @@ const BASELINE_HOOK_RETURNS: Record<string, string[]> = {
     'markAsRead',
     'unreadMailCount'
   ],
+  // MICA-521: `buy` recorded when added, core only like `bank.sendMoney`.
   useMarketplace: [
+    'buy',
     'feedStore',
     'loadFeed',
     'loadMine',
@@ -2471,6 +2473,8 @@ const ADD_ON_HOOK_OMISSIONS: Record<string, string[]> = {
   useLocale: ['numberFormat', 'setLocale', 'setNumberFormat'],
   useLockScreenWrite: ['clearPasscode', 'setAutoLockPolicy', 'setPasscode'],
   useMail: ['addReceivedMail'],
+  // MICA-521: `buy` moves the player's bank money; the rest of the facet stays an add-on's.
+  useMarketplace: ['buy'],
   useMessages: ['addReceivedMessage'],
   useNotificationSettingsWrite: [
     'clearAppNotificationPolicy',
@@ -3197,8 +3201,11 @@ const BASELINE_SIGNATURES: Record<string, Record<string, string[]>> = {
     useMail: [
       '() => Omit<{ mailStore: { markAsRead: (id: number) => Promise<void>; archive: (id: number, archive?: boolean | undefined) => Promise<void>; addReceivedMail: (incoming: Mail) => void; subscribe: (this: void, run: Subscriber<Mail[]>, invalidate?: (() => void) | undefined) => Unsubscriber; loaded: { subscribe: (this: void, run: Subscriber<boolean>, invalidate?: (() => void) | undefined) => Unsubscriber; }; load: () => Promise<void>; add: (draft: Omit<Mail, "id">) => Promise<Mail>; update: (row: Mail) => Promise<void>; delete: (id: number) => Promise<void>; set: (rows: Mail[]) => void; patch: (id: number, changes: Partial<Mail>) => void; }; unreadMailCount: Readable<number>; deleteMail: (id: number) => Promise<void>; markAsRead: (id: number) => Promise<void>; archiveMail: (id: number, archiveState?: boolean | undefined) => Promise<void>; addReceivedMail: (newMail: Mail) => void; }, "addReceivedMail">'
     ],
+    // MICA-521: cosmetic, on MICA-444's terms — core-only `buy` is added to the object and
+    // omitted from it again, so what an add-on can name is exactly what it was and every
+    // call still compiles.
     useMarketplace: [
-      '() => { feedStore: Writable<ListingPage>; mineStore: Writable<ListingPage>; loadFeed: () => Promise<void>; searchListings: (q: string) => Promise<ListingPage>; loadMine: () => Promise<void>; viewListing: (id: number) => Promise<(Listing & { contactPhone: null | string; isOwn: boolean; }) | null>; postListing: (input: CreateListingInput) => Promise<Listing>; markSold: (id: number) => Promise<boolean>; removeListing: (id: number) => Promise<boolean>; }'
+      '() => Omit<{ feedStore: Writable<ListingPage>; mineStore: Writable<ListingPage>; loadFeed: () => Promise<void>; searchListings: (q: string) => Promise<ListingPage>; loadMine: () => Promise<void>; viewListing: (id: number) => Promise<(Listing & { contactPhone: null | string; isOwn: boolean; }) | null>; postListing: (input: CreateListingInput) => Promise<Listing>; buy: (id: number, price: number) => Promise<BuyListingOutcome>; markSold: (id: number) => Promise<boolean>; removeListing: (id: number) => Promise<boolean>; }, "buy">'
     ],
     useMedia: [
       '() => { media: { full: (mediaId: number) => Promise<MediaItem>; hydrate: (item: MediaPreview) => void; receive: (mediaId?: number | undefined) => Promise<void>; load: (filter?: Record<string, unknown> | undefined) => Promise<void>; add: (draft: Omit<MediaItem, "citizenid" | "created_at" | "id" | "updated_at">) => Promise<MediaItem>; setThumbnail: (mediaId: number, thumbnail: string) => Promise<boolean>; delete: (mediaId: number) => Promise<void>; dropNearby: (mediaId: number) => Promise<{ count: number; }>; shareLocation: () => Promise<{ id: number; media: MediaPreview; }>; setWaypoint: (x: number, y: number) => Promise<void>; getDeleted: () => Promise<DeletedMediaItem[]>; restore: (mediaId: number) => Promise<boolean>; loaded: Readable<boolean>; hasMore: Readable<boolean>; loadMore(): Promise<boolean>; prepend(row: MediaItem): void; replace(row: MediaItem): void; remove(id: number): void; subscribe(this: void, run: Subscriber<MediaItem[]>, invalidate?: (() => void) | undefined): Unsubscriber; }; capturePhoto: (data: string, thumbnail?: string | undefined) => Promise<MediaItem>; deletePhoto: (id: number) => Promise<void>; dropNearby: (mediaId: number) => Promise<{ count: number; }>; fullMedia: (mediaId: number) => Promise<MediaItem>; getDeletedMedia: () => Promise<DeletedMediaItem[]>; restoreMedia: (mediaId: number) => Promise<boolean>; }'

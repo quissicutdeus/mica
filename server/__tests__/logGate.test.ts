@@ -121,8 +121,10 @@ describe('wiring', () => {
   it('every EXPECTED_FAILURE_LINES entry carries a reason', () => {
     const block = endpoints.slice(endpoints.indexOf('const EXPECTED_FAILURE_LINES = ['));
     const entries = block.slice(0, block.indexOf('];')).split('\n').slice(1);
-    const literals = entries.filter((line) => /^\s*'/.test(line));
-    expect(literals).toHaveLength(2);
+    // Any quote: a double-quoted or template entry was invisible to a `'`-only match, so neither
+    // the count nor its reason was ever checked.
+    const literals = entries.filter((line) => /^\s*['"`]/.test(line));
+    expect(literals).toHaveLength(5);
     for (const literal of literals) {
       expect(entries[entries.indexOf(literal) - 1]).toMatch(/^\s*\/\//);
     }

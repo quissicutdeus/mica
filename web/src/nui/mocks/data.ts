@@ -243,6 +243,19 @@ export const mockListings: Listing[] = [
     status: 'active',
     ...ts(6 * 3600_000),
     attachments: []
+  },
+  /**
+   * Priced past the mock bank balance (MICA-521), so a buy from the browser has a refusal it
+   * can reach: `insufficient_funds`, with nothing moved and the listing left up.
+   */
+  {
+    id: 3,
+    title: 'Vintage Yacht',
+    price: 50000,
+    description: 'Seaworthy. Serious offers only.',
+    status: 'active',
+    ...ts(9 * 3600_000),
+    attachments: []
   }
 ];
 

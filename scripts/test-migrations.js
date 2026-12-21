@@ -93,13 +93,14 @@ const EXTERNAL_DB = Boolean(DB_HOST || DB_PORT || DB_USER || DB_PASSWORD);
  * shape) to 553, and MICA-432's `runBlindIndexMigration`s (10 on each shape) to 573, and
  * MICA-428's `runHiddenRowsMigration`s (13 on each shape) to 599, and MICA-429's
  * `runChildRowsMigration`s (12 on each shape) to 623, and MICA-430's `runAuditChangedMigration`s
- * (7 on each shape) to 637, and the held-before-apply runs (5 on each shape) to 647 — so the
- * margin here is eight again.
+ * (7 on each shape) to 637, and the held-before-apply runs (5 on each shape) to 647, and
+ * MICA-521's `runBuyerColumnApply`s (6 on each shape) to 659. The run makes 669 (MICA-521,
+ * 2026-12-21), so the margin here is ten.
  * That is deliberately tight: losing any one fixture drops below it and fails, which is the
  * whole point. Raise the floor when you add checks, rather than letting the gap widen until it
  * stops catching anything.
  */
-const MINIMUM_CHECKS = 647;
+const MINIMUM_CHECKS = 659;
 let checksRun = 0;
 
 const check = (label, actual, expected) => {
@@ -2099,6 +2100,99 @@ const runBlindIndexMigration = async ({ connection, schemaFile, hasPlayers, serv
     `${label}: running up() again changes nothing, and a second run applies nothing`,
     [await wholeSchema(connection), second.applied],
     [settled, []]
+  );
+};
+
+/**
+ * MICA-521's `buyer_citizenid`, added by `micaschema apply` (`runApply`) to a database from before
+ * it: a plain nullable column and its key, so no versioned migration, only the additive pass.
+ *
+ * What only a real database settles: that the pass adds the column and the key the declaration
+ * describes, so an upgraded server and a fresh import cannot disagree; and that a listing already
+ * `sold` before the column, the seller's own word, comes out with no buyer, so nothing counts it
+ * as a paid sale (MICA-148's trigger reads `buyer_citizenid`).
+ */
+const runBuyerColumnApply = async ({ connection, schemaFile, hasPlayers, server }) => {
+  const variant = hasPlayers ? 'qb' : 'esx';
+  const label = `${schemaFile} marketplace buyer`;
+  step(
+    `${schemaFile} — MICA-521 buyer_citizenid through micaschema apply, on a ${variant} database`
+  );
+
+  const fresh = async (database) => {
+    await connection.query(`DROP DATABASE IF EXISTS \`${database}\``);
+    await connection.query(`CREATE DATABASE \`${database}\``);
+    await connection.changeUser({ database });
+    if (hasPlayers) await connection.query(PLAYERS_TABLE);
+    await connection.query(fs.readFileSync(path.join(root, schemaFile), 'utf8'));
+  };
+
+  // Sorted: the additive pass appends the column, where a fresh import has it in declaration order.
+  await fresh(`mica_buyer_shape_${variant}`);
+  const shape = {
+    columns: (await wholeSchema(connection)).toSorted(),
+    keys: await allIndexes(connection)
+  };
+
+  await fresh(`mica_buyer_${variant}`);
+  await connection.query(
+    'ALTER TABLE mica_marketplace DROP KEY buyer_citizenid, DROP COLUMN buyer_citizenid'
+  );
+  check(
+    `${label}: the regressed schema has neither the column nor its key`,
+    [
+      await columnsNamed(connection, 'buyer_citizenid'),
+      (await allIndexes(connection)).filter((key) => key.includes('buyer_citizenid'))
+    ],
+    [[], []]
+  );
+
+  const seller = hasPlayers ? 'CIT_A' : SWEEP_LIVE;
+  await connection.query(
+    'INSERT INTO mica_marketplace (citizenid, title, price, description, status) VALUES ?',
+    [
+      [
+        [seller, 'up', 10, 'still for sale', 'active'],
+        [seller, 'marked', 20, 'sold on the seller’s word', 'sold']
+      ]
+    ]
+  );
+  const listings = async (withBuyer) =>
+    (
+      await connection.query(
+        `SELECT id, citizenid, title, price, status${withBuyer ? ', buyer_citizenid' : ''}
+           FROM mica_marketplace ORDER BY id`
+      )
+    )[0].map((r) => ({ ...r }));
+  const before = await listings(false);
+
+  runningFramework(server, hasPlayers);
+  const apply = await captured(() => server.runApply(0));
+  check(
+    `${label}: apply adds the column and its key, failing nothing`,
+    [
+      apply.lines.includes('[mica] add column mica_marketplace.buyer_citizenid'),
+      apply.lines.includes('[mica] add index mica_marketplace.buyer_citizenid'),
+      apply.lines.filter((line) => /fail/i.test(line))
+    ],
+    [true, true, []]
+  );
+  check(
+    `${label}: every listing is kept as it was, the one already sold included, with no buyer`,
+    await listings(true),
+    before.map((row) => ({ ...row, buyer_citizenid: null }))
+  );
+  check(
+    `${label}: every column a fresh import has, type, nullability and collation`,
+    (await wholeSchema(connection)).toSorted(),
+    shape.columns
+  );
+  check(`${label}: and every key`, await allIndexes(connection), shape.keys);
+  const plans = await server.SchemaMigrator.plan();
+  check(
+    `${label}: the planner finds nothing to add and no drift`,
+    plans.flatMap((p) => [...p.additive, ...p.drift]),
+    []
   );
 };
 
@@ -4940,6 +5034,15 @@ const main = async () => {
     // MICA-335. 0010 through `micaschema apply`, on both shapes; 0002's scenario runs it too.
     await runContactKeyMigration({ connection, schemaFile: 'mica.sql', hasPlayers: true, server });
     await runContactKeyMigration({
+      connection,
+      schemaFile: 'mica.esx.sql',
+      hasPlayers: false,
+      server
+    });
+
+    // MICA-521. buyer_citizenid through `micaschema apply`'s additive pass, on both shapes.
+    await runBuyerColumnApply({ connection, schemaFile: 'mica.sql', hasPlayers: true, server });
+    await runBuyerColumnApply({
       connection,
       schemaFile: 'mica.esx.sql',
       hasPlayers: false,

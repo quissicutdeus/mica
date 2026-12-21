@@ -17,6 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     type AppProps
   } from '@mica/sdk';
   import { applyModeration } from './moderation';
+  import { applySold, parseSoldEvent, SOLD_APP_EVENT } from './sold';
   import Feed from './components/Feed.svelte';
   import ListingDetail from './components/ListingDetail.svelte';
   import CreateListing from './components/CreateListing.svelte';
@@ -55,6 +56,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       .catch((error: unknown) => {
         console.warn('micaOS Snatchr: could not apply a moderation update', error);
       });
+  });
+
+  /**
+   * One of this player's listings was bought (MICA-521): it reads `sold` in My Listings and
+   * leaves the feed. No toast here: the push carries the server's `notify`, which the shell
+   * raises (and files in the shade) whether or not Snatchr is open, and a second one from the
+   * app would tell the seller twice.
+   */
+  useAppEvents('marketplace').on(SOLD_APP_EVENT, (event) => {
+    const sold = parseSoldEvent(event.payload);
+    if (sold) applySold(sold, marketplace);
   });
 
   /**

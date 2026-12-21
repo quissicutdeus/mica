@@ -37,6 +37,7 @@
   "marketplace.listingGone": "Diese Anzeige ist nicht mehr verfügbar.",
   "marketplace.notActive": "Nur eine aktive Anzeige kann den Status wechseln.",
   "marketplace.notYours": "Diese Anzeige kannst du nicht ändern.",
+  "marketplace.priceOverLimit": "Eine Anzeige darf höchstens {max} $ kosten.",
   "marketplace.titleRequired": "Eine Anzeige braucht einen Titel.",
   "privacy.busy": "Wird bereits bearbeitet. Versuche es gleich noch einmal.",
   "privacy.confirmRequired": "Gib {word} ein, um zu bestätigen.",

@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     useMarketplace
   } from '@mica/sdk';
 
-  const { mineStore, loadMine, markSold, removeListing } = useMarketplace();
+  const { mineStore, loadMine, removeListing } = useMarketplace();
   const { t } = useLocale();
 
   let loaded = $state(false);
@@ -46,24 +46,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </p>
         </div>
         {#if row.status === 'active'}
-          <div class="flex shrink-0 gap-2">
-            <button
-              type="button"
-              aria-label={$t('marketplace.markSold')}
-              onclick={() => markSold(row.id)}
-              class="text-primary text-label-large"
-            >
-              {$t('marketplace.markSold')}
-            </button>
-            <button
-              type="button"
-              aria-label={$t('marketplace.remove')}
-              onclick={() => removeListing(row.id)}
-              class="text-error text-label-large"
-            >
-              {$t('marketplace.remove')}
-            </button>
-          </div>
+          <!-- No "Mark sold" (MICA-521): a sale is a buyer's `buy`, never the seller's say-so, so
+               the one thing a seller can do to a live listing is close it. -->
+          <button
+            type="button"
+            data-testid="marketplace-close-listing"
+            onclick={() => removeListing(row.id)}
+            class="text-error text-label-large shrink-0"
+          >
+            {$t('marketplace.closeListing')}
+          </button>
         {/if}
       </li>
     {/each}

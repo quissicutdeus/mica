@@ -794,19 +794,19 @@ describe('HodlrMarket jumps (MICA-148)', () => {
       expect(sale.listener?.wants()).toBe(false);
     });
 
-    it('moves nothing below the threshold, and a random-sign half-to-full jump at it', () => {
+    it('moves nothing below the 25 000 default, and a random-sign half-to-full jump at it', () => {
       stepSequence([0.2, 0]);
-      sale.listener!.sold(49_999);
+      sale.listener!.sold(24_999);
       expect(getCurrentPrice()).toBe(STARTING_PRICE);
 
       // Up (first draw below one half) by half the bound: floor(500 * 1.01).
-      sale.listener!.sold(50_000);
+      sale.listener!.sold(25_000);
       expect(getCurrentPrice()).toBe(505);
 
       __resetMarketState();
       // Down by the whole bound (second draw at the top): ceil(500 / 1.02).
       stepSequence([0.7, 1]);
-      sale.listener!.sold(50_000);
+      sale.listener!.sold(25_000);
       expect(getCurrentPrice()).toBe(491);
     });
 

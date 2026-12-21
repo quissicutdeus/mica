@@ -815,7 +815,7 @@ set mica_bank_transfer_max 50000
 set mica_hodlr_trade_max 50000
 set mica_hodlr_spread_pct 2
 set mica_hodlr_jump_pct 2
-set mica_hodlr_sale_jump_min 50000
+set mica_hodlr_sale_jump_min 25000
 set mica_casino_bet_min 10
 set mica_casino_bet_max 5000
 set mica_casino_crash_edge_pct 3
@@ -885,7 +885,7 @@ set mica_location_interval 5
 | `mica_hodlr_trade_max`             | integer                                                 | `50000`                             | Ceiling on what one Hodlr buy or sell is worth                                                                                        |
 | `mica_hodlr_spread_pct`            | number, percent                                         | `2`                                 | Gap between Hodlr's buy and sell quotes, around mid                                                                                   |
 | `mica_hodlr_jump_pct`              | number, percent                                         | `2`                                 | Largest one-off mCoin jump; the effective size is the smaller of this and the spread, and `0` turns jumps off                         |
-| `mica_hodlr_sale_jump_min`         | integer                                                 | `50000`                             | Listing price a Marketplace sale must reach to move mCoin; only a listing up at least 30 minutes counts                               |
+| `mica_hodlr_sale_jump_min`         | integer                                                 | `25000`                             | Price a paid Marketplace sale must reach to move mCoin; only a listing up at least 30 minutes counts                                  |
 | `mica_casino_bet_min`              | integer                                                 | `10`                                | Smallest single roulette bet or Crash stake                                                                                           |
 | `mica_casino_bet_max`              | integer                                                 | `5000`                              | Most one roulette spin (all bets together) or one Crash stake may be worth                                                            |
 | `mica_casino_crash_edge_pct`       | number, percent, 0–20                                   | `3`                                 | The house edge on Crash; roulette's is the single zero and has no setting                                                             |
@@ -1058,15 +1058,16 @@ the convar is invisible until the resource restarts.
   back to the default of `2`. A spread of `0` also turns off price jumps
   (below), since nothing would then stop a jump being a free bet.
 - **`mica_hodlr_jump_pct`** and **`mica_hodlr_sale_jump_min`** — one-off price
-  jumps (MICA-148). A Marketplace sale of a listing priced at least
-  `mica_hodlr_sale_jump_min` that stayed up at least 30 minutes, or a resource
-  calling `TriggerHodlrJump`, moves mCoin by one jump. A jump is never larger
-  than the smaller of `mica_hodlr_jump_pct` and the spread, so trading around
-  one never pays; it is recorded in the price history like any tick, held to the
-  50–5000 band, and pulled back toward 500 by the walk afterwards. One jump per
-  10 minutes, from any trigger. A Marketplace sale is the seller's own claim
-  (MICA-521), which is why the size is capped rather than trusted. `0` turns
-  jumps off.
+  jumps (MICA-148). A paid Marketplace sale (MICA-521) of a listing priced at
+  least `mica_hodlr_sale_jump_min` that stayed up at least 30 minutes, or a
+  resource calling `TriggerHodlrJump`, moves mCoin by one jump. A jump is never
+  larger than the smaller of `mica_hodlr_jump_pct` and the spread, so trading
+  around one never pays; it is recorded in the price history like any tick, held
+  to the 50–5000 band, and pulled back toward 500 by the walk afterwards. One
+  jump per 10 minutes, from any trigger. A sale is a real purchase that moved
+  bank money, but a player can still buy from their own second character, which
+  is why the size is capped rather than trusted. Keep this below
+  `mica_bank_transfer_max`, or no sale can reach it. `0` turns jumps off.
 - **`mica_casino_bet_min`** and **`mica_casino_bet_max`** — the floor on one
   roulette bet or Crash stake, and the ceiling on what one spin (every bet on
   the board together) or one Crash stake may be worth. The ceiling is the

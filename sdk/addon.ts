@@ -9,7 +9,8 @@ export * from './utils';
 export * from './host/index';
 /**
  * Since 2026-10-19: hooks from the line above, re-typed for an add-on (ten then,
- * `useAdmin` and `useReports` since MICA-433, `useBank` since MICA-441). The same functions,
+ * `useAdmin` and `useReports` since MICA-433, `useBank` since MICA-441,
+ * `useMarketplace` since MICA-521). The same functions,
  * returning their facet minus the members the shell refuses a sandboxed frame as "core
  * only" — `setBinding`, `clearPasscode`, `setLocale` and the rest. A named export wins over
  * the star export above, so a core app, which builds against `index.ts`, keeps the full
@@ -24,6 +25,7 @@ export {
   useLocale,
   useLockScreenWrite,
   useMail,
+  useMarketplace,
   useMessages,
   useNotificationSettingsWrite,
   useReports,

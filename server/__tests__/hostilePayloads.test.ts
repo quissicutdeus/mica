@@ -1202,7 +1202,9 @@ const STOLEN_ID_NOT_ASKED: Record<string, string> = {
  */
 const STOLEN_ID_IS_TARGET: Record<string, string> = {
   'reports:create.targetId':
-    "reporting somebody else's content is the feature; the report row is the reporter's (citizenid)"
+    "reporting somebody else's content is the feature; the report row is the reporter's (citizenid)",
+  'marketplace:buy.id':
+    "buying somebody else's listing is the feature (MICA-521); the claim names the caller as `buyer_citizenid` and refuses their own (`citizenid <> ?`)"
 };
 
 const STOLEN_ID_NOT_REACHED: Record<string, string> = {
@@ -1735,7 +1737,7 @@ describe('the sweep is not vacuous', () => {
       custom: customActions.length,
       raw: rawEvents.length,
       foreign: foreignEvents.length
-    }).toEqual({ endpoint: 175, generic: 21, custom: 154, raw: 9, foreign: 3 });
+    }).toEqual({ endpoint: 176, generic: 21, custom: 155, raw: 9, foreign: 3 });
     expect(genericCases.length).toBeGreaterThan(200);
     expect(customCases.length).toBeGreaterThan(500);
   });

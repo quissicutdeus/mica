@@ -1,4 +1,4 @@
-import { test, expect } from '../support/test';
+import { test, expect, type Page } from '../support/test';
 import { seedHomeGrid } from '../support/homeGrid';
 
 /**
@@ -56,7 +56,7 @@ test.describe('Snatchr', () => {
     await expect(page.getByRole('button', { name: 'Text' })).toBeVisible();
   });
 
-  test('posts a listing, caps its photos at four, and sells it off My Listings', async ({
+  test('posts a listing, caps its photos at four, and closes it off My Listings', async ({
     page
   }) => {
     await page.getByRole('button', { name: 'Create listing' }).click();
@@ -93,17 +93,126 @@ test.describe('Snatchr', () => {
     const mine = page.locator('li', { hasText: 'Sandy Shores Trailer' });
     await expect(mine).toContainText('$7,500.00 · active');
 
-    await mine.getByRole('button', { name: 'Mark Sold' }).click();
-
-    // The status the row reports, and the disappearance of the actions with it — a sold
-    // listing has nothing left to do to it, and both halves come from the same write.
-    await expect(mine).toContainText('$7,500.00 · sold');
+    // Closing is the one thing a seller can do to a live listing (MICA-521): a sale is a
+    // buyer's `buy`, so there is no "Mark Sold" to press any more.
     await expect(mine.getByRole('button', { name: 'Mark Sold' })).toHaveCount(0);
-    await expect(mine.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+    await mine.getByTestId('marketplace-close-listing').click();
 
-    // Remove is the other terminal status, and it is a different action on the service.
+    // The status the row reports, and the disappearance of the action with it — a closed
+    // listing has nothing left to do to it, and both halves come from the same write.
+    await expect(mine).toContainText('$7,500.00 · removed');
+    await expect(mine.getByTestId('marketplace-close-listing')).toHaveCount(0);
+
+    // The seeded listing closes the same way.
     const dirtBike = page.locator('li', { hasText: 'Dirt Bike' });
-    await dirtBike.getByRole('button', { name: 'Remove' }).click();
+    await dirtBike.getByTestId('marketplace-close-listing').click();
     await expect(dirtBike).toContainText('$4,500.00 · removed');
+  });
+});
+
+/**
+ * Buying a listing (MICA-521), end to end against the browser mock.
+ *
+ * The mock's `marketplace:buy` plays the server's refusal order and takes the price from the
+ * same mock bank balance Bank reads, so the proof that money moved is Bank's own screen, not
+ * Snatchr's. Mock state is page-scoped: every test starts at 12,450 with nothing bought.
+ *
+ * Fixtures: Burner Phone ($150, someone else's), Vintage Yacht ($50,000, above the balance)
+ * and Dirt Bike ($4,500, this player's own).
+ */
+test.describe('Snatchr buy', () => {
+  test.beforeEach(async ({ page }) => {
+    await seedHomeGrid(page, ['marketplace', 'bank']);
+    await page.goto('/');
+    await page.getByRole('button', { name: /Snatchr/ }).click();
+    await expect(page.locator('h1', { hasText: 'Snatchr' })).toBeVisible();
+  });
+
+  const open = async (page: Page, title: string) => {
+    await page.locator('button', { hasText: title }).click();
+    // The detail read has landed once the seller's contact buttons exist.
+    await expect(page.getByRole('button', { name: 'Call' })).toBeVisible();
+  };
+
+  const confirmDialog = (page: Page, title: string) =>
+    page.getByRole('dialog', { name: `Buy ${title}?` });
+
+  /** Home, then Bank: the balance card is what a player checks after paying. */
+  const openBank = async (page: Page) => {
+    await page.locator("button[aria-label='Return to home screen']").click();
+    await page.getByRole('button', { name: /Bank/ }).filter({ visible: true }).first().click();
+    await expect(page.locator('h1', { hasText: 'Bank' })).toBeVisible();
+  };
+
+  const visibleText = (page: Page, text: string) =>
+    page.getByText(text, { exact: true }).filter({ visible: true });
+
+  test('a confirmed buy marks the listing sold and takes exactly the price from Bank', async ({
+    page
+  }) => {
+    await open(page, 'Burner Phone');
+    await expect(page.getByTestId('marketplace-buy')).toHaveText('Buy for $150.00');
+    await page.getByTestId('marketplace-buy').click();
+
+    const dialog = confirmDialog(page, 'Burner Phone');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Pay $150.00' }).click();
+
+    await expect(page.getByText('You bought Burner Phone').first()).toBeVisible();
+    await expect(page.getByTestId('marketplace-listing-sold')).toBeVisible();
+    // Sold, so there is nothing left to offer: the button goes with the status.
+    await expect(page.getByTestId('marketplace-buy')).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
+
+    await openBank(page);
+    // 12,450 − 150, and the history line the debit wrote.
+    await expect(visibleText(page, '$12,300.00')).toBeVisible();
+    await expect(visibleText(page, 'Snatchr')).toBeVisible();
+  });
+
+  test('cancelling the confirm moves nothing', async ({ page }) => {
+    await open(page, 'Burner Phone');
+    await page.getByTestId('marketplace-buy').click();
+
+    const dialog = confirmDialog(page, 'Burner Phone');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('marketplace-buy')).toBeVisible();
+    await expect(page.getByTestId('marketplace-listing-sold')).toHaveCount(0);
+
+    await openBank(page);
+    await expect(visibleText(page, '$12,450.00')).toBeVisible();
+    await expect(visibleText(page, 'Snatchr')).toHaveCount(0);
+  });
+
+  test('a buy the balance cannot cover is refused and leaves everything as it was', async ({
+    page
+  }) => {
+    await open(page, 'Vintage Yacht');
+    await expect(page.getByTestId('marketplace-buy')).toHaveText('Buy for $50,000.00');
+    await page.getByTestId('marketplace-buy').click();
+    await confirmDialog(page, 'Vintage Yacht')
+      .getByRole('button', { name: 'Pay $50,000.00' })
+      .click();
+
+    await expect(page.getByText('Not enough money in your bank account.').first()).toBeVisible();
+    await expect(page.getByText('You bought Vintage Yacht')).toHaveCount(0);
+    await expect(page.getByTestId('marketplace-listing-sold')).toHaveCount(0);
+    // Still on offer: a refusal is not a sale.
+    await expect(page.getByTestId('marketplace-buy')).toBeVisible();
+
+    await openBank(page);
+    await expect(visibleText(page, '$12,450.00')).toBeVisible();
+    await expect(visibleText(page, 'Snatchr')).toHaveCount(0);
+  });
+
+  test("a player's own listing offers no Buy button", async ({ page }) => {
+    await open(page, 'Dirt Bike');
+    // The detail has loaded (`open` waited on Call), so this absence is a decision the
+    // screen made, not a screen still loading.
+    await expect(page.getByText('Runs great, needs a new chain.')).toBeVisible();
+    await expect(page.getByTestId('marketplace-buy')).toHaveCount(0);
   });
 });

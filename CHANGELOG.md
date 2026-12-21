@@ -47,6 +47,19 @@ Entries are hand-written. See MICA-72 for why a generated one was rejected.
 
 ### Action required
 
+**Run `micaschema apply`: Marketplace sales are real purchases now (MICA-521).**
+A buyer taps Buy and the listing price moves from their bank to the seller's;
+only that marks a listing sold. Until `micaschema apply` has added
+`mica_marketplace.buyer_citizenid` and its key `buyer_citizenid`, every buy is
+refused; listing, browsing and closing keep working. The seller is told a
+listing sold but never who bought it, and their data export leaves the buyer
+out. A buy is refused when the seller is offline, since the phone cannot pay an
+offline player. "Mark sold" is gone: the seller closes a listing instead, which
+records no sale, and the `markSold` action now does exactly that. A new listing
+may not be priced above `mica_bank_transfer_max`, the same ceiling a bank send
+has; an existing listing above it stays up but cannot be bought. Listings marked
+sold before this update stay sold and count as nothing.
+
 **Run `micaschema apply`: every edit keeps the version it replaced (MICA-430).**
 Run it straight after updating: until it has created the new table, every edit
 listed here is refused with a message saying so. Editing a message, a Blab, a
@@ -980,16 +993,16 @@ amounts of money, sizes, multipliers and counts that can pass 999, in built-in
 apps and in add-ons, including one already open; ids, years and similar whole
 numbers are left alone. Both are per-player settings with nothing to configure.
 
-**mCoin jumps on a big Marketplace sale, or when a resource asks (MICA-148).**
-Selling a Marketplace listing priced at least `mica_hodlr_sale_jump_min`
-(default `50000`) that stayed up at least 30 minutes moves mCoin once, up or
-down at random. Another resource can move it on purpose with the new
-`TriggerHodlrJump(direction, strength?)` export, for a heist or a story beat. A
-jump is never larger than the smaller of `mica_hodlr_jump_pct` (default `2`) and
-`mica_hodlr_spread_pct`, so buying before a jump and selling after it never
-pays; only one jump happens per 10 minutes, from any trigger. Jumps are on by
-default; `set mica_hodlr_jump_pct 0` keeps the coin as it was. There is no
-schema change. Both convars and the export are in the README.
+**mCoin jumps on a big Marketplace sale, or when a resource asks (MICA-148).** A
+paid Marketplace sale (MICA-521) of a listing priced at least
+`mica_hodlr_sale_jump_min` (default `25000`) that stayed up at least 30 minutes
+moves mCoin once, up or down at random. Another resource can move it on purpose
+with the new `TriggerHodlrJump(direction, strength?)` export, for a heist or a
+story beat. A jump is never larger than the smaller of `mica_hodlr_jump_pct`
+(default `2`) and `mica_hodlr_spread_pct`, so buying before a jump and selling
+after it never pays; only one jump happens per 10 minutes, from any trigger.
+Jumps are on by default; `set mica_hodlr_jump_pct 0` keeps the coin as it was.
+There is no schema change. Both convars and the export are in the README.
 
 **Hodlr's coin is called mCoin (MICA-520).** It was gCoin, a leftover from the
 gPhone name. Only the text changed: holdings, prices and history are untouched.

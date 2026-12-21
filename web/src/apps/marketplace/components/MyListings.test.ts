@@ -36,7 +36,6 @@ const marketplaceMock = vi.hoisted(() => {
   return {
     mineStore,
     loadMine: vi.fn().mockResolvedValue(undefined),
-    markSold: vi.fn().mockResolvedValue(true),
     removeListing: vi.fn().mockResolvedValue(true)
   };
 });
@@ -63,12 +62,15 @@ describe('MyListings', () => {
     currentApp.set({ id: 'marketplace', props: {} });
   });
 
-  it('shows Mark Sold / Remove only for active rows', async () => {
+  // MICA-521: a sale is a buyer's `buy`, so the seller's only action on a live listing is to
+  // close it — and nothing at all on one that already ended.
+  it('offers Close listing, and no Mark Sold, only on an active row', async () => {
     render(MyListings);
     const activeRow = (await screen.findByText('Active One')).closest('li')!;
     const soldRow = screen.getByText('Sold One').closest('li')!;
-    expect(activeRow.querySelector('button[aria-label="Mark Sold"]')).toBeTruthy();
-    expect(soldRow.querySelector('button[aria-label="Mark Sold"]')).toBeNull();
+    expect(activeRow.querySelector('button')?.textContent?.trim()).toBe('Close listing');
+    expect(soldRow.querySelector('button')).toBeNull();
+    expect(screen.queryByText('Mark Sold')).toBeNull();
   });
 
   // MICA-415: through `formatCurrency` with Bank's `$`, not the bare number it was.
@@ -79,17 +81,10 @@ describe('MyListings', () => {
     expect(screen.getByText(/^\$20\.00 ·/)).toBeTruthy();
   });
 
-  it('tapping Mark Sold calls markSold with the row id', async () => {
+  it('tapping Close listing calls removeListing with the row id', async () => {
     render(MyListings);
     await screen.findByText('Active One');
-    await fireEvent.click(screen.getByLabelText('Mark Sold'));
-    expect(marketplaceMock.markSold).toHaveBeenCalledWith(1);
-  });
-
-  it('tapping Remove calls removeListing with the row id', async () => {
-    render(MyListings);
-    await screen.findByText('Active One');
-    await fireEvent.click(screen.getByLabelText('Remove'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Close listing' }));
     expect(marketplaceMock.removeListing).toHaveBeenCalledWith(1);
   });
 

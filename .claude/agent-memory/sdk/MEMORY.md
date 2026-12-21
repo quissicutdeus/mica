@@ -68,5 +68,7 @@ in its own file and gets a line here.
   (MICA-398)
 - [Red proofs belong in a worktree](red-proof-in-shared-checkout.md) — an
   in-place break fails teammates' concurrent suite runs (MICA-445)
+- [A schema contract output is an intersection](contract-output-is-an-intersection.md)
+  — alias it readably, pin with mutual assignability, not Equal (MICA-521)
 - [A linked template hides node_modules traps](linked-template-hides-node-modules-traps.md)
   — only the packed build sees Node refuse type stripping (MICA-461)

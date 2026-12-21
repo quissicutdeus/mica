@@ -1,10 +1,10 @@
 ---
 name: marketplace-sale-is-the-sellers-word
 description:
-  A Marketplace "sale" is the seller's own markSold UPDATE (no buyer, no money,
-  any price), so anything keyed on a sale is a trigger any player fires at will;
-  and core Marketplace may not import an add-on (Hodlr), so it exposes a
-  registry
+  Until MICA-521 a Marketplace "sale" was the seller's own markSold UPDATE (no
+  buyer, no money, any price), so anything keyed on a sale is a trigger any
+  player fires at will; and core Marketplace may not import an add-on (Hodlr),
+  so it exposes a registry
 metadata:
   type: project
 ---
@@ -30,3 +30,8 @@ its service, not in `server/lib/publicApi.ts`.
 before hanging money on it. Prove the bound with a price × spread sweep that
 asserts no round trip pays. Check both manifests' `core:` before one service
 imports another.
+
+**Superseded in part by MICA-521 (2026-12-21):** a sale is now a paid `buy`
+(claim → `transfer` → reopen), `markSold` writes `removed`, and `onListingSold`
+fires only after the money moves. A player's second character can still buy from
+their first, so the "attacker-timed trigger" lesson still holds.

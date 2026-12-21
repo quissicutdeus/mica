@@ -412,8 +412,9 @@ export const spreadPct = (): number => {
  * `REFERENCE_PRICE` by every tick after it. Nothing here sets a price.
  *
  * **Whoever triggers a jump chooses its moment, and may already hold coin.** A Marketplace sale
- * is the seller's own `markSold` (no buyer, no money, the price whatever they typed), and a
- * heist resource's player knows when the heist ends. So a jump is never wider than the spread:
+ * is a paid `buy` since MICA-521, but a player's second character can buy from their first at
+ * whatever price they posted, so its moment is still theirs; and a heist resource's player
+ * knows when the heist ends. So a jump is never wider than the spread:
  * `J = min(mica_hodlr_jump_pct, mica_hodlr_spread_pct)`.
  *
  * - **A directed jump** (an export naming `up` or `down`): a round trip across it buys at
@@ -433,7 +434,11 @@ export const spreadPct = (): number => {
 const JUMP_PCT_CONVAR = 'mica_hodlr_jump_pct';
 const DEFAULT_JUMP_PCT = 2;
 const SALE_JUMP_MIN_CONVAR = 'mica_hodlr_sale_jump_min';
-const DEFAULT_SALE_JUMP_MIN = 50_000;
+/**
+ * Half `mica_bank_transfer_max`'s default (MICA-521): a sale is a paid buy now, and a buy cannot
+ * exceed that ceiling, so at 50 000 only a sale of exactly 50 000 could ever move the coin.
+ */
+const DEFAULT_SALE_JUMP_MIN = 25_000;
 /** How long a listing must have been up before its sale moves the coin: no list-and-sell. */
 const SALE_JUMP_MIN_AGE_S = 30 * 60;
 const JUMP_COOLDOWN_MS = 10 * 60 * 1000;

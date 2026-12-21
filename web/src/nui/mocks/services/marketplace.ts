@@ -4,6 +4,7 @@
 
 import type { Listing } from '@mica/shared/types';
 import { mockListings } from '../data';
+import { chargeMockBank } from './bank';
 import type { MockHandler } from '../registry';
 
 /**
@@ -57,9 +58,29 @@ export const mocks: Record<string, MockHandler> = {
     mine.add(id);
     return created;
   },
+  /**
+   * The server's refusals in its order (MICA-521): a listing that is not `active` or not at the
+   * price shown is `unavailable`, then the caller's own, then a free one, then a balance that
+   * is short. A buy that goes through takes the price from the mock bank balance and leaves the
+   * listing `sold`, so Bank and the feed both move the way they do in game.
+   */
+  'marketplace:buy': ({ id, price }: { id: number; price: number }) => {
+    const listing = mockListings.find((l) => l.id === id);
+    if (!listing || listing.status !== 'active' || listing.price !== price) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    if (mine.has(listing.id)) return { ok: false, reason: 'own_listing' };
+    if (listing.price === 0) return { ok: false, reason: 'free' };
+    if (!chargeMockBank(listing.price, 'Snatchr', listing.title)) {
+      return { ok: false, reason: 'insufficient_funds' };
+    }
+    listing.status = 'sold';
+    return { ok: true };
+  },
+  /** No longer a sale (MICA-521): it ends the listing exactly as `remove` does. */
   'marketplace:markSold': ({ id }: { id: number }) => {
     const listing = mockListings.find((l) => l.id === id);
-    if (listing) listing.status = 'sold';
+    if (listing) listing.status = 'removed';
     return !!listing;
   },
   'marketplace:remove': ({ id }: { id: number }) => {

@@ -11,7 +11,7 @@ vi.mock('../lib/Database', () => ({
   Database: { query: vi.fn(), insert: vi.fn(), update: vi.fn(), scalar: vi.fn(), single: vi.fn() }
 }));
 
-import { transfer } from '../lib/Payments';
+import { transfer, transferRefusal } from '../lib/Payments';
 import { who } from '../lib/who';
 import { FrameworkBridge, __setResourceLookup } from '../lib/FrameworkBridge';
 
@@ -219,6 +219,57 @@ describe('transfer', () => {
  * `transfer`'s compensating logic still lands correctly when its booleans come from an
  * observation rather than from the framework's word.
  */
+/**
+ * MICA-521: the dry run a caller asks before writing anything of its own. It must agree with
+ * `transfer` on every refusal it names, and move nothing.
+ */
+describe('transferRefusal', () => {
+  afterEach(() => {
+    __setResourceLookup();
+  });
+
+  it('answers null when transfer would go ahead, and moves nothing', () => {
+    const payer = makePlayer('CIT_A', 500);
+    const payee = makePlayer('CIT_B', 100);
+    install({ 1: payer, 2: payee });
+    expect(transferRefusal({ from: 'CIT_A', to: 'CIT_B', amount: 500 })).toBeNull();
+    expect([payer.read(), payee.read()]).toEqual([500, 100]);
+  });
+
+  it('names each refusal transfer would give, before any money moves', async () => {
+    const payer = makePlayer('CIT_A', 500);
+    install({ 1: payer, 2: makePlayer('CIT_B', 100) });
+    const cases = [
+      { from: 'CIT_A', to: 'CIT_B', amount: 501 },
+      { from: 'CIT_A', to: 'CIT_GONE', amount: 10 },
+      { from: 'CIT_GONE', to: 'CIT_B', amount: 10 },
+      { from: 'CIT_A', to: 'CIT_A', amount: 10 },
+      { from: 'CIT_A', to: 'CIT_B', amount: 0 }
+    ];
+    const asked = cases.map((request) => transferRefusal(request));
+    expect(asked).toEqual([
+      'insufficient_funds',
+      'recipient_offline',
+      'payer_offline',
+      'same_player',
+      'invalid_amount'
+    ]);
+    expect(payer.read()).toBe(500);
+    // The positive twin: each is the reason transfer itself answers.
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const [i, request] of cases.entries()) {
+      const outcome = await transfer({ ...request, reason: 'twin' });
+      expect(outcome).toEqual({ ok: false, reason: asked[i] });
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('refuses a balance nobody can state, as transfer does', () => {
+    install({ 1: makePlayer('CIT_A', Number.NaN), 2: makePlayer('CIT_B', 100) });
+    expect(transferRefusal({ from: 'CIT_A', to: 'CIT_B', amount: 1 })).toBe('insufficient_funds');
+  });
+});
+
 describe('transfer on ESX', () => {
   /** An `xPlayer` whose accounts move and whose money calls return nothing, like ESX's. */
   const makeEsxPlayer = (

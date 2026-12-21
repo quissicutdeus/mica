@@ -213,6 +213,7 @@ describe('what an export selects (MICA-168)', () => {
   it("withholds another player's identity and the other side of a thread", () => {
     expect(planOf('mica_reports').withheld).toContain('target_author');
     expect(planOf('mica_invoices').withheld).toContain('payee');
+    expect(planOf('mica_marketplace').withheld).toContain('buyer_citizenid');
     expect(planOf('mica_messages_conversations').withheld).toEqual(
       expect.arrayContaining(['participant_a', 'participant_b', 'pair_key'])
     );
@@ -535,7 +536,8 @@ const EXPORTED_COLUMNS: Record<string, { plain: string[]; sized: string[]; withh
       'seller_phone'
     ],
     sized: [],
-    withheld: []
+    // MICA-521: the buyer is another player, on the seller's row.
+    withheld: ['buyer_citizenid']
   },
   mica_marketplace_attachments: {
     plain: ['id', 'listing_id', 'media_id'],
