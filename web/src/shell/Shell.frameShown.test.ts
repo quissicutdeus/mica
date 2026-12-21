@@ -4,7 +4,7 @@
 
 // @vitest-environment jsdom
 import '../host/registerFacets';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { render, waitFor, cleanup } from '@testing-library/svelte';
 import { flushSync, tick } from 'svelte';
 import { get } from 'svelte/store';
@@ -15,6 +15,18 @@ import { isLocked } from './state/lockScreen';
 import { activeDevice, setActiveDevice } from './state/device';
 import * as fetchNuiModule from '../nui/fetchNui';
 import * as frameShownModule from './state/frameShown';
+import { loadMockRegistry } from '../nui/transport';
+
+/**
+ * The mock transport answers through `loadMockRegistry`, a dynamic import of every mock
+ * service (MICA-452), and the lock this file's renders wait past lifts only once the passcode
+ * answer has come back through it. Cold, under a loaded CI runner, that import alone outran
+ * `waitFor`'s one-second window, which failed as `expected true to be false` on `isLocked`
+ * (CI run 1973; MICA-518 is the same class). Paid once here, under a ceiling of its own.
+ */
+beforeAll(async () => {
+  await loadMockRegistry();
+}, 60_000);
 
 /**
  * The client holds NUI focus on an open until the page says the frame is on it, and puts the

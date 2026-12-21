@@ -40,3 +40,10 @@ in `PhoneFrame.test.ts`. A plain CPU hog did not reproduce it (52/52 green). A
 `vi.mock` of `../nui/mocks/registry` that sleeps 1.5 s before returning the
 original did, every time. Same fix: `await loadMockRegistry()` in a `beforeAll`
 with a 60s ceiling.
+
+To sweep the whole web suite for this class at once, put that delayed `vi.mock`
+(path `../nui/mocks/registry`, with `import { vi } from 'vitest'`) in a probe
+worktree's `src/test/setup.ts`. CI run 1973 found `Shell.frameShown`, `Shell`,
+`Shell.home` and `apps/store/tablet` that way. Expect false positives: a file on
+fake timers freezes the probe's own `setTimeout`, and `nui/mocks/*` and
+`transport.test` test the registry itself.

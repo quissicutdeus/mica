@@ -5,7 +5,7 @@
 // @vitest-environment jsdom
 // In-process facets: a unit test stands in for the shell (`store.test.ts` says why).
 import '../../host/registerFacets';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { useAppRegistry, useAppRegistryWrite, type AppManifest } from '@mica/sdk';
 import { renderApp } from '@mica/sdk/testing';
@@ -19,6 +19,18 @@ import { appRegistryStore } from '../../shell/state/registry';
 import { flushPendingWrites } from '../../host/settingsSync';
 import { hydrateSettingsOnCharacterLoad } from '../../host/facets/storage';
 import { fetchNui } from '../../nui/fetchNui';
+import { loadMockRegistry } from '../../nui/transport';
+
+/**
+ * Every answer here comes back through `loadMockRegistry`, a dynamic import of every mock
+ * service (MICA-452). Cold, on a loaded machine, that import alone outruns `findByText`'s
+ * one-second window (MICA-518's class), and the settings mock it carries seeds itself from
+ * localStorage when it loads, so a late load also reads writes this file has already made.
+ * Paid once, first, under a ceiling of its own.
+ */
+beforeAll(async () => {
+  await loadMockRegistry();
+}, 60_000);
 
 // Every capability present, as in `store.test.ts`, so only the device decides here.
 vi.mock('@mica/sdk/core', async (importOriginal) => ({

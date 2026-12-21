@@ -16,6 +16,18 @@ import { isLocked } from './state/lockScreen';
 import { closeDrawer, isDrawerOpen, openDrawer } from './state/appDrawer';
 import { openFolderId } from './state/homeGrid';
 import { activeHandlerFor } from './state/keybinds';
+import { loadMockRegistry } from '../nui/transport';
+
+/**
+ * The mock transport answers through `loadMockRegistry`, a dynamic import of every mock
+ * service (MICA-452), and the lock this file's renders wait past lifts only once the passcode
+ * answer has come back through it. Cold, under a loaded CI runner, that import alone outran
+ * `waitFor`'s one-second window, which failed as `expected true to be false` on `isLocked`
+ * (CI run 1973; MICA-518 is the same class). Paid once here, under a ceiling of its own.
+ */
+beforeAll(async () => {
+  await loadMockRegistry();
+}, 60_000);
 
 /** No Web Animations in jsdom; the frame's fly-in finishes at once, as in `Shell.test.ts`. */
 Element.prototype.animate = vi.fn(() => {

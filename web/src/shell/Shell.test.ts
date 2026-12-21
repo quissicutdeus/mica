@@ -26,6 +26,18 @@ import { searchNeedle, searchProviders } from './state/searchProviders';
 import type { AppManifest } from '@mica/sdk';
 import ResidentProbe from './__fixtures__/ResidentProbe.svelte';
 import { hostForApp } from '../../../sdk/host/inProcess/createInProcessHost';
+import { loadMockRegistry } from '../nui/transport';
+
+/**
+ * The mock transport answers through `loadMockRegistry`, a dynamic import of every mock
+ * service (MICA-452), and the lock this file's renders wait past lifts only once the passcode
+ * answer has come back through it. Cold, under a loaded CI runner, that import alone outran
+ * `waitFor`'s one-second window, which failed as `expected true to be false` on `isLocked`
+ * (CI run 1973; MICA-518 is the same class). Paid once here, under a ceiling of its own.
+ */
+beforeAll(async () => {
+  await loadMockRegistry();
+}, 60_000);
 
 // Passed through, only counted: MICA-375 is about how often the shell asks.
 vi.mock('../../../sdk/host/inProcess/createInProcessHost', async (actual) => {
