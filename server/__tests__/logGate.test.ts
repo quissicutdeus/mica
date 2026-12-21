@@ -122,7 +122,7 @@ describe('wiring', () => {
     const block = endpoints.slice(endpoints.indexOf('const EXPECTED_FAILURE_LINES = ['));
     const entries = block.slice(0, block.indexOf('];')).split('\n').slice(1);
     const literals = entries.filter((line) => /^\s*'/.test(line));
-    expect(literals).toHaveLength(1);
+    expect(literals).toHaveLength(2);
     for (const literal of literals) {
       expect(entries[entries.indexOf(literal) - 1]).toMatch(/^\s*\/\//);
     }
