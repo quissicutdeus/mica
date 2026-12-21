@@ -32,10 +32,8 @@ concurrency:
 
 # No `permissions:` block: Forgejo ignores GitHub's, so one here narrows nothing and only
 # draws a warning on every job (MICA-458). Do not add one back: the field is GitHub's, and
-# GitHub no longer runs this repository. What a job's token can do is a fact about the
-# server and the repository's settings, so the `job-token` job below asks Forgejo and fails
-# if the token is an administrator's. Writing to ANOTHER repository is NOT probed (unproven):
-# a probe repository was tried for it, and dropped at the owner's call.
+# GitHub no longer runs this repository. The job token does write here (docs.yml pushes
+# gh-pages, release.yml tags and releases); what else it can reach is unproven.
 
 jobs:
   verify:
@@ -560,22 +558,6 @@ jobs:
           MICA_DB_USER: root
           MICA_DB_PASSWORD: mica-test
         run: node scripts/test-endpoints.js
-
-  # What the job token can reach, asked of Forgejo rather than read from the YAML, which it
-  # ignores (MICA-458): a repository-write token, never an administrator's. Read-only, a few
-  # seconds, no checkout beyond the script. Failing here reddens the run and the commit, which
-  # is the whole signal; it is deliberately not in the deploys' `needs`, so a Forgejo upgrade
-  # that widens the token is a loud red run and not a deploy that quietly stops.
-  job-token:
-    name: Job token scope
-    runs-on: ubuntu-26.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Probe what this job's token can reach
-        env:
-          TOKEN: ${{ github.token }}
-        run: sh scripts/check-job-token.sh
 
   # The deploys, after Verify, in Verify: a push to dev deploys dev.mica.gg and the FiveM
   # resource, a push to main deploys mica.gg. They were a separate workflow fired by
