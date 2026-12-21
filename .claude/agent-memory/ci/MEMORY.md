@@ -15,3 +15,5 @@ lane needs goes to `lane-protocol` instead.
   oxlint misses undefined names, a failed beforeAll reads as skipped, and the
   lane Bash guard's limits
 - [verify DB gate timings](verify-db-gate-timings.md)
+- [Forgejo queues every run](forgejo-queues-every-run-superseded-job.md) —
+  build-test.yml `supersede` job cancels older push runs; new jobs must need it

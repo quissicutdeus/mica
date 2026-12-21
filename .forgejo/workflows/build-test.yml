@@ -14,18 +14,24 @@ on:
   # opening a pull request to do it.
   workflow_dispatch:
 
-# Supersede a pull request's own in-flight runs; never a push's.
+# Supersede a pull request's own in-flight runs. A push's are not grouped, and `supersede`
+# below stops the older one instead.
 #
 # Pushing three times in a minute to a PR branch started three full ~6m verifies, two of
 # them already answering a question about a commit nobody would ever merge. Cancelling
 # those costs nothing: the only run whose answer anybody wants is the one for the tip.
 #
-# Pushes are deliberately exempt, and the group expression is what exempts them.
-# `github.run_id` is unique per run, so every push lands in a group of its own and can be
-# neither cancelled nor queued behind a sibling. That matters twice over: deploy.yml keys
-# off this workflow's *completion*, so a cancelled run on main or dev is a deploy that
-# silently never happens -- and grouping pushes by ref instead would have serialised them,
-# trading a doubled run for a queued one rather than removing any work.
+# A push is exempt from the group, and the group expression is what exempts it.
+# `github.run_id` is unique per run, so every push lands in a group of its own and is
+# neither cancelled nor queued behind a sibling. `cancel-in-progress` is the wrong tool
+# for a push in any case: Forgejo runs every queued run of a group rather than dropping
+# the middle ones, and a cancel from the group can land on a run in the middle of a
+# deploy. A cancelled run on main or dev is a deploy that does not happen, and that is
+# only harmless when a newer run exists to deploy the newer tip. The `supersede` job
+# is that rule and nothing wider: it cancels a push run only when a newer push run of
+# this workflow already exists on the same branch, and only before any other job has
+# started, so the older run never reaches a deploy. A push with no newer sibling is
+# never touched, and grouping pushes by ref would have serialised them for no gain.
 concurrency:
   group: verify-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -36,8 +42,43 @@ concurrency:
 # gh-pages, release.yml tags and releases); what else it can reach is unproven.
 
 jobs:
+  # First, and every other job needs it, the deploys included: a push run that a newer push
+  # to the same branch has superseded cancels itself here (scripts/superseded.sh), which
+  # cancels every job in the run before any has started. That is the whole guarantee that
+  # a deploy is never cancelled halfway: a cancel happens only in this job, this job
+  # finishes before any job that builds or deploys begins, and a deploy job starts only
+  # after this one has succeeded. A run that is not superseded gets a green job here and
+  # proceeds untouched.
+  #
+  # It is a job of its own, not a first step in each, for that reason: a per-job check would
+  # run again inside `deploy-*`, after the checks had passed, and could cancel a run at the
+  # door of a deploy it had already earned. It has no job-level `if` on purpose: a job that
+  # needs a skipped job is skipped too, so a pull request's run would lose every job. The
+  # steps carry the `if`, and a pull request's run passes through here in seconds.
+  #
+  # Doubt carries on: a script that is missing, a token that cannot list runs, Forgejo not
+  # answering. Each says so with a ::warning:: and the run is not cancelled.
+  supersede:
+    name: Supersede check
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        if: github.event_name == 'push'
+        uses: actions/checkout@v7
+      - name: Cancel this run if a newer push to this branch exists
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          if [ -f scripts/superseded.sh ]; then
+            sh scripts/superseded.sh
+          else
+            echo "::warning::scripts/superseded.sh is missing, so this run carries on without the supersede check."
+          fi
+
   verify:
     name: Verify
+    needs: supersede
     runs-on: ubuntu-26.04
     # Skip the standing "Release: sync dev into main" PR, whose head branch is dev.
     #
@@ -162,6 +203,7 @@ jobs:
   # already whole -- no blob merging.
   e2e:
     name: E2E
+    needs: supersede
     runs-on: ubuntu-26.04
     # Not on a push to dev. A push to dev runs `verify` and `schema` only; the e2e suite
     # and the image build run on every pull request -- the standing dev->main one
@@ -259,6 +301,7 @@ jobs:
   # build, since all four jobs run in parallel.
   container:
     name: Demo container
+    needs: supersede
     runs-on: ubuntu-26.04
     # Not on a push to dev -- the same condition as `e2e`, for the same reason.
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
@@ -434,6 +477,7 @@ jobs:
   # container.
   schema:
     name: Schema tests
+    needs: supersede
     runs-on: ubuntu-26.04
     # Same carve-out as `verify` above. Every job needs its own copy: the condition is
     # per-job, so a new job without it silently reintroduces the doubled run on every
@@ -509,6 +553,7 @@ jobs:
   # from a service container exactly as `schema`'s does, and for the same reasons.
   endpoints:
     name: Endpoint tests
+    needs: supersede
     runs-on: ubuntu-26.04
     # Same carve-out as `verify` above, for the reason `schema` gives.
     if: github.event_name != 'pull_request' || github.head_ref != 'dev'
@@ -576,8 +621,8 @@ jobs:
   # deploy.sh on hoth holds its own lock.
   deploy-dev:
     name: Deploy dev
-    needs: [verify, e2e, container, schema, endpoints]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: [supersede, verify, e2e, container, schema, endpoints]
+    if: always() && needs.supersede.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-26.04
     steps:
       - name: Require a green Verify
@@ -612,8 +657,8 @@ jobs:
 
   deploy-main:
     name: Deploy main
-    needs: [verify, e2e, container, schema, endpoints]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [supersede, verify, e2e, container, schema, endpoints]
+    if: always() && needs.supersede.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     steps:
       # Same gate as `deploy-dev`, and it needs its own copy: a deploy job added without one
