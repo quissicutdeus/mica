@@ -88,8 +88,10 @@
       // off, so a devDependency that really goes unused is still reported.
       //
       // MICA-486: `@typescript/native` (TypeScript 7.1 under an alias) is what
-      // `svelte-check --tsgo-experimental-api` resolves by name at run time; no file
-      // imports it and no script starts with its binary, so knip cannot see the use.
+      // `svelte-check --tsgo` resolves by name at run time; no file imports it and no
+      // script starts with its binary, so knip cannot see the use. Its partner
+      // `@sveltejs/ts-content-mapper` (MICA-515) needs no entry here: knip reads the
+      // tsconfig's `contentMappers`, and reports the mapper unused if that entry goes.
       "ignoreDependencies": ["cross-env", "@typescript/native"]
     },
     // MICA-172: its own workspace now that `sdk/` is a root-level package. Same entry
@@ -118,8 +120,8 @@
     "sdk": {
       "entry": ["icons.ts", "host/iframe/facets/*.ts"],
       "project": ["**/*.{ts,svelte}"],
-      // MICA-486: as under `web`, `svelte-check --tsgo-experimental-api` resolves
-      // `@typescript/native` by name at run time, which knip cannot see.
+      // MICA-486: as under `web`, `svelte-check --tsgo` resolves `@typescript/native` by
+      // name at run time, which knip cannot see.
       "ignoreDependencies": ["@typescript/native"]
     }
   }

@@ -58,10 +58,10 @@
     },
     {
       // web/ and sdk/ keep TypeScript 6 as `typescript` beside 7 under the
-      // `@typescript/native` alias (docs/typescript-split.md): svelte-check's
-      // --tsgo-experimental-api will not start without a 6, and
-      // typescript-eslint caps below 6.1. The add-on template's svelte-check
-      // runs on its 6 alone. Root's own typescript is not held.
+      // `@typescript/native` alias (docs/typescript-split.md): typescript-eslint
+      // caps below 6.1. svelte-check --tsgo (MICA-515) says its 7.1 backend
+      // needs no 6, which nothing here has tried. The add-on template's
+      // svelte-check runs on its 6 alone. Root's own typescript is not held.
       // matchDepNames, not matchPackageNames: the alias's package name is
       // `typescript` too, so a package-name rule held it below 7, and it sat
       // on 7.1.0-beta after 7.1.2 shipped.

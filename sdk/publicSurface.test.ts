@@ -4047,11 +4047,11 @@ describe('the SDK public surface (MICA-125)', () => {
       // MICA-460, repointed by MICA-486. `BASELINE_SIGNATURES` is the published contract as
       // an add-on author's checker reads it, and it is text a compiler printed, so it means
       // that only while the printer is the compiler the author runs. An add-on's `pnpm check`
-      // is `svelte-check` on the add-on template's own `typescript` pin, with no
-      // `--tsgo-experimental-api` — so that pin, not `sdk/`'s, is the one to hold.
-      // `sdk/`'s `typescript` is still 6, but only because `svelte-check` refuses to start
-      // without it and `typescript-eslint` loads it; this package's own `svelte-check` reads
-      // its types with 7.1 through `@typescript/native`, so its 6 prints nothing anyone reads.
+      // is `svelte-check` on the add-on template's own `typescript` pin, with no `--tsgo` —
+      // so that pin, not `sdk/`'s, is the one to hold. `sdk/`'s `typescript` is still 6, but
+      // only because `typescript-eslint` loads it; this package's own `svelte-check` reads
+      // its types with 7.1 through `@typescript/native` and `--tsgo` (MICA-515), so its 6
+      // prints nothing anyone reads.
       const template = JSON.parse(
         readFileSync(join(SDK_DIR, '..', 'tools', 'addon-template', 'package.json'), 'utf8')
       ) as { scripts?: Record<string, string>; devDependencies?: Record<string, string> };

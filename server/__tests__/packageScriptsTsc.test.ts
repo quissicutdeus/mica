@@ -75,7 +75,7 @@ describe('the bare `tsc` matcher', () => {
   it.each([
     'node node_modules/typescript/bin/tsc -p tsconfig.node.json',
     'node node_modules/@typescript/native/bin/tsc --noEmit',
-    'svelte-check --tsconfig ./tsconfig.json --fail-on-warnings --tsgo-experimental-api',
+    'svelte-check --tsconfig ./tsconfig.json --fail-on-warnings --tsgo',
     'vite build --config tsconfig.node.json',
     'node scripts/tsc-report.mjs',
     'tscheck && vitsc'

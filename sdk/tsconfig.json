@@ -1,5 +1,9 @@
 {
   "extends": "@tsconfig/svelte/tsconfig.json",
+  // MICA-515: how TypeScript 7.1 reads a `.svelte` file under `svelte-check --tsgo`, which
+  // fails without it; the why is in `web/tsconfig.app.json`. `tsconfig.tsc.json` must not
+  // gain it: root's bare `tsc` refuses a config with one unless given `--runExternalCode`.
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "compilerOptions": {
     "incremental": true,
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.tsbuildinfo",
@@ -20,12 +24,13 @@
     "noUnusedLocals": true,
     "moduleDetection": "force",
     /**
-     * MICA-172, MICA-486. This package contains `.svelte` files, so it needs `svelte-check`,
-     * which now reads its types with TypeScript 7.1 through the
-     * `@typescript/native` alias and `--tsgo-experimental-api` — the same as `web/`. The
-     * bare `typescript` here stays 6.x beside it: `svelte-check` refuses to start without
-     * it and `typescript-eslint` loads it. So a bare `typescript` and the compiler that
-     * checks this file disagree by design (AGENTS.md §3).
+     * MICA-172, MICA-486, MICA-515. This package contains `.svelte` files, so it needs
+     * `svelte-check`, which reads its types with TypeScript 7.1 through the
+     * `@typescript/native` alias, `--tsgo` and the content mapper above — the same as `web/`.
+     * The bare `typescript` here stays 6.x beside it because `typescript-eslint` loads it.
+     * (`svelte-check --tsgo` says its 7.1 backend needs no 6; nothing here has tried it
+     * without one.) So a bare `typescript` and the compiler that checks this file disagree
+     * by design (AGENTS.md §3).
      *
      * `@mica/shared` is a sibling from here rather than something to climb out of `web/` to reach
      * — one of the four reasons this package moved to the root. The `@mica/sdk` self-

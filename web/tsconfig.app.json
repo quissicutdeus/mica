@@ -1,5 +1,12 @@
 {
   "extends": "@tsconfig/svelte/tsconfig.json",
+  // MICA-515: how TypeScript 7.1 reads a `.svelte` file. `svelte-check --tsgo` runs 7.1's own
+  // `tsc` CLI, which loads no `.svelte` file at all without this entry, so the check fails
+  // saying so. With it, the old `--tsgo-experimental-api` flag fails on this config, so the
+  // two cannot be mixed. knip reads this entry: drop it and `pnpm deadcode` reports the mapper as
+  // an unused devDependency. Top level, not under `compilerOptions`; TypeScript 6 (TypeDoc
+  // through `tsconfig.docs.json`, which extends this file, and `typescript-eslint`) ignores it.
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "compilerOptions": {
     "incremental": true,
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
@@ -9,7 +16,7 @@
     "moduleResolution": "bundler",
     // No `typeRoots`, on purpose. With one set, TypeScript 7 resolves each `types` entry
     // against it alone and cannot find `svelte` or `vite/client`, which are not `@types/*`
-    // packages. `svelte-check` runs this config on 7.1 (`--tsgo-experimental-api`), so
+    // packages. `svelte-check` runs this config on 7.1 (`--tsgo`), so
     // re-adding it fails `pnpm run check` with "Cannot find type definition file for 'svelte'".
     "types": ["node", "svelte", "vite/client"],
     "noEmit": true,
