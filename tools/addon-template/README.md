@@ -98,6 +98,25 @@ server on your own machine:
 Port 5174 is fixed: if something else holds it, `pnpm dev` stops and says so
 rather than moving to a port the link does not name.
 
+## Test it
+
+```sh
+pnpm test
+```
+
+`src/index.test.ts` mounts your screen with `mountAddon` from `@mica/sdk/dev`,
+with `src/mock.ts` as its server half, and checks what it shows. `mountAddon`
+stands in for the phone. Your app is in the foreground, so `onAppForeground`
+runs. Toasts, notifications, the back ladder, the locale, the display and sounds
+are answered with harmless defaults, and the methods you call directly on those
+hooks are recorded for `screen.calls('useAppAction')` and the like. Anything
+else fails and names the feature it needed. A hook your manifest does not
+declare throws, as it does in game. Answers arrive a tick later, as they do over
+the wire, so wait (`vi.waitFor`, or `tick` from `svelte`) before you look.
+
+`vitest.config.ts` is the test run's own config. `vite.config.ts` is the bundle
+build, and it refuses `@mica/sdk/dev` outside development.
+
 ## Two packages, neither published
 
 This is the part worth reading before you start, because every awkward line in
@@ -251,7 +270,9 @@ line is the thing standing in the way, it opens.
 | `src/index.svelte`    | Your app                                                                                                                 |
 | `src/Icon.svelte`     | Your launcher glyph                                                                                                      |
 | `src/service.ts`      | Your server half's declaration, read by the UI and by `my_addon_server/` — see "Your server half"                        |
-| `src/mock.ts`         | Your server half, mocked inside the frame for `pnpm dev` only — see "See it"                                             |
+| `src/mock.ts`         | Your server half, mocked inside the frame for `pnpm dev` and `pnpm test`, never in the bundle                            |
+| `src/index.test.ts`   | Your screen in a unit test, against `src/mock.ts`: see "Test it"                                                         |
+| `vitest.config.ts`    | `pnpm test`: jsdom, Svelte's client build, and the SDK's TypeScript source transformed                                   |
 | `scripts/dev.mjs`     | `pnpm dev`: a watch build into `dist-dev/` and a loopback server for the demo phone                                      |
 | `my_addon_server/`    | Your server half: a FiveM resource of its own, which registers with micaOS                                               |
 

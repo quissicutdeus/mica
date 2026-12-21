@@ -18,8 +18,8 @@ tests live in this repository; [the browser mock](#the-browser-mock) and
 [testing](#testing-it), which lean on this repository's `web/` tree; and
 [Before you call it done](#before-you-call-it-done), which runs this
 repository's gates. The template carries its own counterpart to the rules table
-and to the browser mock, under the outside-the-repo heading below; testing has
-no counterpart there.
+and to the browser mock, under the outside-the-repo heading below, and testing
+has its own in `mountAddon` ([Testing it](#testing-it)).
 
 ```sh
 pnpm new:app journal            # the app
@@ -89,9 +89,9 @@ inherits a near-white default and comes out illegible. A guard in
 
 Declare what you use — an undeclared hook crashes your app with
 `AppPermissionError`. In this repository `renderApp(App, { permissions: [] })`
-is how to see it in a test ([Testing it](#testing-it)); outside it, the
-`pnpm dev` demo phone enforces the same check. The full list is `AppPermission`
-in `sdk/manifest.ts`.
+is how to see it in a test ([Testing it](#testing-it)); outside it, `mountAddon`
+and the `pnpm dev` demo phone enforce the same check. The full list is
+`AppPermission` in `sdk/manifest.ts`.
 
 A `core: false` add-on may only declare a permission that gives it something.
 `app-registry-write`, `keybinds-write`, `lock-screen-write`,
@@ -506,35 +506,47 @@ renders with `onback` supplied as a spy, which it returns. It cannot mock
 `fetchNui` for you (`vi.mock` is hoisted to the top of the test file) or reset
 your module-scoped stores between tests.
 
-**Outside this repository there is no counterpart to `renderApp`.** Steps one to
-three are made of things the add-on barrel does not export: the shell's
-navigation state, `createInProcessHost` and the context key a component reads
-its host from. So there is no supported way to give a component that calls an
-SDK hook the host it expects, and a test of such a screen has nothing to stand
-on. Two things do work:
+**Outside this repository, use `mountAddon` from `@mica/sdk/dev`** (MICA-398).
+The template ships one test that does it, and `pnpm test` to run it:
 
-- **Logic that never touches a hook** — a formatter, a reducer, the shape of
-  your service declaration — is plain TypeScript and needs only a test runner.
-- **A component that calls no SDK hook** renders with `@testing-library/svelte`
-  directly. This is `renderApp` with the three host steps removed, which is why
-  it only suits a component that needs none of them:
+```ts
+import { mountAddon } from '@mica/sdk/dev';
+import App from './index.svelte';
+import manifest from './manifest';
+import mock from './mock';
 
-  ```ts
-  import { render } from '@testing-library/svelte';
-  import { vi } from 'vitest';
-  import EntryRow from './EntryRow.svelte';
+const screen = mountAddon(App, { manifest, mock });
+await vi.waitFor(() =>
+  expect(screen.target.textContent).toContain('No notes yet')
+);
+screen.unmount();
+```
 
-  const onpick = vi.fn();
-  const { findByText } = render(EntryRow, { props: { entry, onpick } });
-  ```
+It is `renderApp`'s counterpart for the frame an add-on runs in, not a copy of
+it. It sets your app as the foreground, so `onAppForeground` fires; builds the
+frame's host from your manifest's `permissions`, so an undeclared hook throws
+`AppPermissionError` as it does in game; answers your server half from `mock`;
+and mounts the component. In place of a shell it puts a stand-in that answers a
+fixed set of features with harmless defaults: the lifecycle and back ladder
+(`backs()` counts `onback`), toasts, notifications, the locale, the display, app
+events and sounds. It also records the methods you call directly on six hooks
+(`useAppAction`, `usePhoneNotification`, `useNotifications`, `useLocale`,
+`useAppEvents` and `useSound`): `calls('useAppAction')` lists each as its method
+name and your own arguments. What a hook sends on your behalf, such as the toast
+`run` shows, is not recorded; assert on what the screen shows instead. Every
+other feature fails, naming `facet.member`: a call rejects, and a store throws
+when first read, so a screen that needs something the stand-in does not answer
+fails the test rather than quietly showing a default. Answers arrive a tick
+later, as they do over the wire, so wait before asserting. `unmount()` also
+resets the mock, so tests do not leak into each other, and a second `mountAddon`
+while one is still mounted is refused, naming it. `calls` takes a hook's name
+and throws on one it does not record, so a typo cannot make a "nothing was
+shown" assertion pass.
 
-  The template installs neither Vitest nor `@testing-library/svelte`; add both,
-  with a DOM environment and the Svelte Vite plugin the template already uses.
-
-For a whole screen, the supported way to see it work is the demo phone:
-`pnpm dev` in the template, with your server half answered by `src/mock.ts`
+Logic that never touches a hook (a formatter, a reducer, your service
+declaration) still needs only a test runner. For a look at the whole screen
+running, the demo phone is `pnpm dev` in the template
 ([Building an add-on outside this repo](#building-an-add-on-outside-this-repo)).
-That is a look at it running, not an assertion.
 
 ## `core: true` vs `core: false`, and why it forks almost everything below
 

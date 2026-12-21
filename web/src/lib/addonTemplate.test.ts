@@ -713,7 +713,9 @@ describe('the out-of-tree add-on template', () => {
    */
   describe('pnpm check, run offline over a clean, a planted and a fixed copy', () => {
     const CHECK_TOOLCHAIN = Object.fromEntries([
-      ...['svelte-check', 'typescript', '@types/node'].map((name) => [
+      // `vitest` because `src/index.test.ts` imports it, and `pnpm check` type-checks it
+      // (MICA-398).
+      ...['svelte-check', 'typescript', '@types/node', 'vitest'].map((name) => [
         name,
         path.join(ROOT, 'web/node_modules', name)
       ]),

@@ -63,5 +63,8 @@ in its own file and gets a line here.
   — prefixed first; only a build shows it; lightningcss via vite (MICA-510)
 - [Signature arm sees return members](signature-arm-sees-return-members.md) —
   BASELINE_SIGNATURES caught a dropped `error` as "signature changed" (MICA-400)
+- [The dev mock missed the NUI seam](dev-mock-missed-the-nui-seam.md) —
+  createCrudStore bypasses the service facet; a stand-in must cover both
+  (MICA-398)
 - [A linked template hides node_modules traps](linked-template-hides-node-modules-traps.md)
   — only the packed build sees Node refuse type stripping (MICA-461)

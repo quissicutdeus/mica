@@ -12,6 +12,9 @@ import {
   type AddonServiceDeclaration
 } from '@mica/shared/addonService';
 import { APP_EVENT_NAME_PATTERN } from '@mica/shared/appEvents';
+import { GENERIC_SERVICE_ACTION } from '@mica/shared/rpc';
+import { registerNuiTransport, type FetchNui } from '../../nui/transport';
+import { fetchNui as frameFetchNui } from './fetchNui';
 import { facets, registerFacet } from '../current';
 import type { Facets } from '../facets';
 import { ServiceRefusal } from '../../lib/errors';
@@ -210,6 +213,38 @@ function mockedService(mock: Installed): ReturnType<ServiceFacet> {
   };
 }
 
+/** The frame's NUI seam, answering a generic service call for a mocked id from the mock. */
+const mockedNuiTransport: FetchNui = <T = unknown>(
+  eventName: string,
+  data?: unknown,
+  options?: { defaultValue?: T }
+): Promise<T> => {
+  if (eventName === GENERIC_SERVICE_ACTION && data && typeof data === 'object') {
+    const {
+      service,
+      action,
+      data: payload
+    } = data as {
+      service?: unknown;
+      action?: unknown;
+      data?: unknown;
+    };
+    const target = typeof service === 'string' ? installed.get(service) : undefined;
+    if (target && typeof action === 'string') {
+      // As the frame's own `fetchNui`: the answer passes through as it came, `null` included,
+      // and `defaultValue` stands in only for a failure — not `useService`'s settling, which
+      // also replaces a `null` or a non-array answer.
+      return mockedService(target)
+        .call<T>(action, payload)
+        .catch((e: unknown) => {
+          if (options?.defaultValue !== undefined) return options.defaultValue;
+          throw e;
+        });
+    }
+  }
+  return frameFetchNui<T>(eventName, data, options);
+};
+
 /** Hand an event to the mock's listeners, or hold it for the next one, as the shell's bus does. */
 function deliver(mock: Installed, event: AppEvent): void {
   const exact = mock.listeners.get(event.event);
@@ -365,6 +400,11 @@ export function installAddonMock<D extends AddonServiceDeclaration>(
       const target = installed.get(appId.toLowerCase());
       return target ? mockedAppEvents(target, real) : real;
     });
+    // MICA-398: `createCrudStore` and `createPagedStore` reach the server through the NUI
+    // seam, not through `useService`, so replacing the `service` facet alone left the
+    // template's own note list unanswered in `pnpm dev` since MICA-313. A generic service
+    // call for a mocked id is answered here too; everything else goes on to the frame's own.
+    registerNuiTransport(mockedNuiTransport);
   }
 
   const declaration = mock.declaration;
@@ -407,6 +447,7 @@ export function resetAddonMocksForTest(): void {
   if (original) {
     registerFacet('service', original.service);
     registerFacet('appEvents', original.appEvents);
+    registerNuiTransport((...args) => frameFetchNui(...args));
   }
   original = undefined;
   installed.clear();

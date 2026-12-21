@@ -21,6 +21,9 @@ import * as sdkApp from './app';
 import * as sdkCore from './core';
 import * as sdkDev from './dev';
 import { SDK_CONTRACT_VERSION } from './version';
+// MICA-398: the runtime list `calls` records, exported from the module only and published
+// under no subpath, so this import reaches nothing an add-on can.
+import { RECORDED_HOOKS } from './host/iframe/mountAddon';
 
 /**
  * The SDK's public surface, frozen — so a change that breaks a published add-on cannot
@@ -551,6 +554,13 @@ interface TypedEntry {
    */
   shapes: Record<string, string[]>;
   /**
+   * MICA-398. For each published object type, each method whose first parameter is a union of
+   * string literals, keyed `Type.method` — `MountedAddon.calls`'s hook names. `shapes` reads
+   * field names and stops, so a name dropped from such a parameter, which refuses every
+   * caller that passed it, would otherwise move nothing.
+   */
+  parameterUnions: Record<string, string[]>;
+  /**
    * MICA-460. Every exported value with a call signature that is not a component, and its
    * signatures as `callSignatures` prints them — hooks and plain functions alike, `const`
    * arrows (`isBrowser`, `fade`) as much as declarations. `null` marks one that is callable
@@ -634,6 +644,38 @@ const shapeMembers = (checker: any, symbol: any): string[] | null => {
     .map((member: any) => `${member.name}${member.flags & ts.SymbolFlags.Optional ? '?' : ''}`)
     .sort();
   return members.length === 0 ? null : members;
+};
+
+/**
+ * MICA-398. The literal-union first parameter of each method on a published object type,
+ * as `Type.method` → its members, sorted. See `TypedEntry.parameterUnions`.
+ *
+ * Read off the declared type like `shapeMembers`; a method with more than one signature is
+ * read at its last, as `returnMembers` reads a hook. Anything that is not a union of string
+ * literals — `string`, a generic, no parameter at all — yields nothing.
+ */
+const literalParameters = (
+  checker: any,
+  symbol: any,
+  typeName: string
+): Record<string, string[]> => {
+  const out: Record<string, string[]> = {};
+  if ((symbol.declarations ?? []).length === 0) return out;
+  const type = checker.getDeclaredTypeOfSymbol(symbol);
+  for (const member of checker.getPropertiesOfType(type)) {
+    const declaration = member.valueDeclaration ?? (member.declarations ?? [])[0];
+    if (declaration === undefined) continue;
+    const signatures = checker.getTypeOfSymbolAtLocation(member, declaration).getCallSignatures();
+    if (signatures.length === 0) continue;
+    const first = signatures[signatures.length - 1].getParameters()[0];
+    if (first === undefined) continue;
+    const parameter = checker.getTypeOfSymbolAtLocation(first, declaration);
+    const literals = parameter.isUnion() ? parameter.types : [parameter];
+    if (literals.every((t: any) => t.flags & ts.TypeFlags.StringLiteral)) {
+      out[`${typeName}.${member.name}`] = literals.map((t: any) => String(t.value)).sort();
+    }
+  }
+  return out;
 };
 
 /**
@@ -874,6 +916,7 @@ const typecheckerExports = (): Record<string, TypedEntry> => {
     const hooks: Record<string, string[]> = {};
     const factories: Record<string, string[]> = {};
     const shapes: Record<string, string[]> = {};
+    const parameterUnions: Record<string, string[]> = {};
     const signatures: Record<string, string[] | null> = {};
     const components: string[] = [];
     for (const exported of checker.getExportsOfModule(symbol)) {
@@ -918,6 +961,7 @@ const typecheckerExports = (): Record<string, TypedEntry> => {
         // resolved symbol, and the declared type is one more question of it.
         const members = shapeMembers(checker, resolved);
         if (members !== null) shapes[exported.name] = members;
+        Object.assign(parameterUnions, literalParameters(checker, resolved, exported.name));
       }
     }
     out[id] = {
@@ -926,6 +970,7 @@ const typecheckerExports = (): Record<string, TypedEntry> => {
       hooks,
       factories,
       shapes,
+      parameterUnions,
       signatures,
       components: components.sort()
     };
@@ -1507,7 +1552,9 @@ const BASELINE_EXPORTS: Record<string, string[]> = {
     'useNuiBridge'
   ],
   // MICA-311: the in-frame service mock for `pnpm dev` in the add-on template.
-  '@mica/sdk/dev': ['defineAddonMock', 'installAddonMock']
+  // MICA-398: an add-on's screen mounted in a unit test against the same mock. Recorded
+  // when added, so its later removal is a reported break rather than nothing.
+  '@mica/sdk/dev': ['defineAddonMock', 'installAddonMock', 'mountAddon']
 };
 
 /**
@@ -1734,7 +1781,8 @@ const BASELINE_TYPE_EXPORTS: Record<string, string[]> = {
   ],
   '@mica/sdk/app': [],
   '@mica/sdk/core': [],
-  '@mica/sdk/dev': ['AddonMockDefinition', 'AddonMockTools']
+  // MICA-398: `mountAddon`'s options and what it hands back.
+  '@mica/sdk/dev': ['AddonMockDefinition', 'AddonMockTools', 'MountAddonOptions', 'MountedAddon']
 };
 
 /**
@@ -2875,7 +2923,35 @@ const BASELINE_TYPE_SHAPES: Record<string, string[]> = {
   ],
   WallpaperPreset: ['id', 'label', 'seed'],
   WallpaperState: ['type'],
-  WidgetSize: ['|2x1', '|2x2']
+  WidgetSize: ['|2x1', '|2x2'],
+  // MICA-398: the `@mica/sdk/dev` types, which this arm read nothing of until Crosshair's
+  // review of 398. `MountedAddon.calls`'s hook-name parameter is a type this encoding
+  // cannot see; `BASELINE_PARAMETER_UNIONS` holds it.
+  AddonMockDefinition: ['declaration', 'handlers'],
+  AddonMockTools: ['push'],
+  MountAddonOptions: ['manifest', 'mock?', 'props?', 'target?'],
+  MountedAddon: ['backs', 'calls', 'target', 'tools', 'unmount']
+};
+
+/**
+ * MICA-398. Each published method whose first parameter is a union of string literals, and
+ * that union — read by `literalParameters`, off every entry point.
+ *
+ * One row today: the hook names `MountedAddon.calls` records, the list Crosshair's review
+ * asked to be frozen because `BASELINE_TYPE_SHAPES` sees `calls` as a field name and nothing
+ * more. Asserted **literally**, both ways, rather than removal-only: a name dropped refuses
+ * every add-on test that passed it, and a name added is a promise that `mountAddon` records
+ * that hook, which is a decision this file should see made.
+ */
+const BASELINE_PARAMETER_UNIONS: Record<string, string[]> = {
+  'MountedAddon.calls': [
+    'useAppAction',
+    'useAppEvents',
+    'useLocale',
+    'useNotifications',
+    'usePhoneNotification',
+    'useSound'
+  ]
 };
 
 /**
@@ -3191,6 +3267,10 @@ const BASELINE_SIGNATURES: Record<string, Record<string, string[]>> = {
     ],
     installAddonMock: [
       '<D extends AddonServiceDeclaration>(mock: AddonMockDefinition<D>, manifest: ServiceOwner) => AddonMockTools'
+    ],
+    // MICA-398: published with this signature; an addition, so every existing call compiles.
+    mountAddon: [
+      '<D extends AddonServiceDeclaration>(App: AppComponent, options: MountAddonOptions<D>) => MountedAddon'
     ]
   }
 };
@@ -3970,7 +4050,13 @@ describe('the SDK public surface (MICA-125)', () => {
   const factoriesNow = typedNow['@mica/sdk'].factories;
   // MICA-185. Scoped to `@mica/sdk` on the same terms as `hooksNow`; see `reads the shape
   // of every published type` for the assertion that this still covers `addon.ts`.
-  const shapesNow = typedNow['@mica/sdk'].shapes;
+  //
+  // MICA-398: `@mica/sdk/dev` publishes types `index.ts` does not — `MountedAddon`,
+  // `MountAddonOptions` and the mock's two — and an add-on's own tests name them, so their
+  // shapes are frozen too. Merged into one map rather than given a second arm, because a
+  // field dropped from either is the same break; `reads the shape of every published type`
+  // holds the two sources apart by name.
+  const shapesNow = { ...typedNow['@mica/sdk/dev'].shapes, ...typedNow['@mica/sdk'].shapes };
   // MICA-460. Every published entry point, not `index.ts`: see `BASELINE_SIGNATURES`.
   const signaturesNow = Object.fromEntries(
     Object.keys(SUBPATH_OF_ENTRY).map((entry) => [entry, typedNow[entry].signatures])
@@ -5122,6 +5208,32 @@ describe('the SDK public surface (MICA-125)', () => {
       ).toEqual(['@mica/sdk: AppTile (type export removed)']);
     });
 
+    it('freezes every literal-union parameter, literally (MICA-398)', () => {
+      const live: Record<string, string[]> = Object.assign(
+        {},
+        ...Object.values(typedNow).map((entry) => entry.parameterUnions)
+      );
+
+      expect(
+        Object.keys(live),
+        'the reader found no literal-union parameter at all — it went blind, and the ' +
+          'assertion below would compare nothing'
+      ).toContain('MountedAddon.calls');
+      expect(
+        live,
+        "a published method's literal-union parameter moved. A name dropped refuses every " +
+          'add-on that passed it: restore it and return it to the lead as a finding. A name ' +
+          'added is a decision: write it into BASELINE_PARAMETER_UNIONS with its ticket.'
+      ).toEqual(BASELINE_PARAMETER_UNIONS);
+      // The type is what an add-on compiles against; `RECORDED_HOOKS` is what `mountAddon`
+      // actually records at run time. `mountAddon.ts` holds the two to each other at compile
+      // time; this pins the list itself, so narrowing both together still fails here.
+      expect([...RECORDED_HOOKS].sort(), '`RECORDED_HOOKS` moved — see the message above').toEqual(
+        BASELINE_PARAMETER_UNIONS['MountedAddon.calls']
+      );
+      expect(sdkDev).not.toHaveProperty('RECORDED_HOOKS');
+    });
+
     it('reads the shape of every published type out of the real program', () => {
       // The other half: the encoding the literals above are written in has to be what
       // `shapeMembers` actually produces for the live SDK. Memberships rather than whole
@@ -5159,7 +5271,9 @@ describe('the SDK public surface (MICA-125)', () => {
         'Translate',
         'TranslateParams'
       ];
-      const unshaped = typesNow['@mica/sdk'].filter((name) => !(name in shapesNow));
+      const unshaped = [...typesNow['@mica/sdk'], ...typesNow['@mica/sdk/dev']].filter(
+        (name) => !(name in shapesNow)
+      );
       expect(
         unshaped,
         'a published type has no readable shape and is not on the list of types that have ' +

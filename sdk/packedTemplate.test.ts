@@ -35,6 +35,10 @@ import path from 'node:path';
  *   refuses `@mica/sdk/core` by design.
  * - `./stylelint` by importing its default export in Node, as an author's stylelint does.
  *
+ * And the template's own `pnpm test` runs in a further copy (MICA-398): its example test
+ * mounts the screen with `mountAddon` from `./dev`, so the stand-in phone has to load from
+ * the tarball under Vitest, TypeScript source in `node_modules` included.
+ *
  * And every subpath is resolved in Node from the copy, and has to land in the unpacked
  * tarball, not in this tree. `SUBPATHS` is this file's own list. The packed `exports` map has
  * to match it exactly, so a dropped entry fails here, and so does a new one this file has
@@ -65,7 +69,10 @@ const TOOLCHAIN = [
   'postcss-preset-env',
   'autoprefixer',
   '@sveltejs/vite-plugin-svelte',
-  '@tsconfig/svelte'
+  '@tsconfig/svelte',
+  // The template's own `pnpm test` (MICA-398): `mountAddon` from `./dev`, under jsdom.
+  'vitest',
+  'jsdom'
 ];
 
 const run = (
@@ -203,6 +210,7 @@ describe('the add-on template, built from the packed SDK', () => {
   const builds: Record<string, { dir: string; code: number; output: string }> = {};
   let resolved: { code: number; output: string } = { code: -1, output: '' };
   let stylelintDir = '';
+  let unitRun: { code: number; output: string } = { code: -1, output: '' };
 
   beforeAll(async () => {
     const packs = temp('mica-packs-');
@@ -214,11 +222,12 @@ describe('the add-on template, built from the packed SDK', () => {
 
     const production = copyTemplate(withCssSubpaths());
     const development = copyTemplate(withCssSubpaths());
+    const unit = copyTemplate({});
     const probe = temp('mica-packed-core-probe-');
     for (const [file, text] of Object.entries(CORE_PROBE)) {
       fs.writeFileSync(path.join(probe, file), text);
     }
-    for (const dir of [production, development, probe]) await installPacked(dir, tarballs);
+    for (const dir of [production, development, probe, unit]) await installPacked(dir, tarballs);
     stylelintDir = production;
 
     const sdkJson = JSON.parse(
@@ -261,7 +270,18 @@ describe('the add-on template, built from the packed SDK', () => {
     ];
     const [jobsFile, resultsFile] = [path.join(io, 'jobs.json'), path.join(io, 'results.json')];
     fs.writeFileSync(jobsFile, JSON.stringify(jobs));
-    const runner = await run(process.execPath, [RUNNER, jobsFile, resultsFile], io, cleanEnv);
+    // The template's `test` script is `vitest run`; its binary is called directly, as
+    // `pnpm test` would, alongside the builds.
+    const [runner, tested] = await Promise.all([
+      run(process.execPath, [RUNNER, jobsFile, resultsFile], io, cleanEnv),
+      run(
+        process.execPath,
+        [path.join(unit, 'node_modules/vitest/vitest.mjs'), 'run'],
+        unit,
+        cleanEnv
+      )
+    ]);
+    unitRun = tested;
     // The runner answers every build or none: a crash of its own is not a build's verdict.
     if (runner.code !== 0 || !fs.existsSync(resultsFile)) {
       throw new Error(`the build runner failed (${runner.code}):\n${runner.output}`);
@@ -300,6 +320,13 @@ describe('the add-on template, built from the packed SDK', () => {
 
   it.each(['production', 'development', 'core probe'])('builds the %s copy', (name) => {
     expect(builds[name].code, builds[name].output).toBe(0);
+  });
+
+  it("passes the template's own `pnpm test`", () => {
+    expect(unitRun.code, unitRun.output).toBe(0);
+    // Non-vacuity: a run that found no test file exits 0 only with `passWithNoTests`, but say
+    // what ran rather than lean on that.
+    expect(unitRun.output, unitRun.output).toMatch(/Tests\s+1 passed/);
   });
 
   it('bundles the add-on and the stylesheets it imported', () => {

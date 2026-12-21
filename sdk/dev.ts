@@ -22,11 +22,23 @@
  * installAddonMock(mock, manifest);
  * ```
  *
+ * `mountAddon` (MICA-398) is the same mock's other use: your screen in a unit test, against a
+ * stand-in phone that answers a few common features and refuses the rest by name:
+ *
+ * ```ts
+ * const screen = mountAddon(App, { manifest, mock });
+ * await tick();
+ * expect(screen.target.textContent).toContain('No notes yet');
+ * ```
+ *
  * Kept off the `@mica/sdk` barrel on purpose, so a production bundle cannot reach it by
  * accident: the template's build refuses any import of this entry point outside development,
  * and a production bundle is checked for the mock's marker string.
  */
 export { installAddonMock } from './host/iframe/devMock';
+export { mountAddon } from './host/iframe/mountAddon';
+/** @public */
+export type { MountAddonOptions, MountedAddon } from './host/iframe/mountAddon';
 export { defineAddonMock } from '@mica/shared/addonService';
 /** @public */
 export type { AddonMockDefinition, AddonMockTools } from '@mica/shared/addonService';

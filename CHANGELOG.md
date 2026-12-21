@@ -2106,6 +2106,25 @@ somebody maintaining a `core: false` add-on outside this repo, and it answers
 one question: does that bundle still compile against this release, and does its
 manifest still ask for the right things.
 
+**You can now unit-test a screen that calls SDK hooks (MICA-398).**
+`@mica/sdk/dev` exports `mountAddon(App, { manifest, mock })`, with the types
+`MountAddonOptions` and `MountedAddon`. It mounts your screen against a stand-in
+phone: your app is in the foreground, so `onAppForeground` runs, your server
+half is answered by your `src/mock.ts`, and toasts, notifications, the back
+ladder, the locale, the display and sounds get harmless answers. The methods you
+call directly on those hooks are recorded for `calls(hookName)`, which throws on
+a name it does not record. Any other feature fails and names itself, and a hook
+your manifest does not declare throws, as in game. The template gains
+`pnpm test`, a `vitest.config.ts` and an example test; take them from this
+release's `tools/addon-template/`. Additive only: the contract version is
+unchanged.
+
+**`pnpm dev` answers the template's own note list from `src/mock.ts` again
+(MICA-398).** Since MICA-313 a list built with `createCrudStore` reached the
+mock through a path it did not cover, so the demo phone showed it empty or
+erroring. The mock now answers it. Development only; a built add-on is
+unaffected.
+
 **The template builds against an installed SDK (MICA-461).** Built outside this
 repo, with `@mica/sdk` installed into `node_modules`, the template's config
 failed before the build began: Node will not strip TypeScript types from a file
