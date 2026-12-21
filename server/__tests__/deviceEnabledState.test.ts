@@ -21,6 +21,7 @@ const dropHandlers = vi.hoisted(() => {
 import {
   __resetDeviceEnabledState,
   isDeviceConfiscated,
+  onDeviceConfiscated,
   recordDeviceEnabled
 } from '../lib/DeviceEnabledState';
 
@@ -66,5 +67,42 @@ describe('DeviceEnabledState', () => {
     expect(isDeviceConfiscated(4, 'phone')).toBe(false);
     expect(isDeviceConfiscated(4, 'tablet')).toBe(false);
     expect(isDeviceConfiscated(40, 'phone')).toBe(true);
+  });
+});
+
+/** Who acts on a confiscation as it happens: `services/Phone.ts` ends a call (MICA-477). */
+describe('onDeviceConfiscated', () => {
+  const told: [number, string, boolean][] = [];
+  onDeviceConfiscated('throws', () => {
+    throw new Error('listener broke');
+  });
+  onDeviceConfiscated('records', (src, device) => {
+    told.push([src, device, isDeviceConfiscated(src, device)]);
+  });
+
+  beforeEach(() => {
+    told.length = 0;
+  });
+
+  it('tells every listener on a disable, after it is recorded, past one that throws', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      recordDeviceEnabled(4, 'phone', false);
+      recordDeviceEnabled(4, 'tablet', false);
+
+      expect(told).toEqual([
+        [4, 'phone', true],
+        [4, 'tablet', true]
+      ]);
+      expect(String(error.mock.calls[0]?.[0])).toContain("listener 'throws'");
+      expect(isDeviceConfiscated(4, 'phone')).toBe(true);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('tells nobody when a device is returned', () => {
+    recordDeviceEnabled(4, 'phone', true);
+    expect(told).toEqual([]);
   });
 });

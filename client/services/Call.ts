@@ -31,6 +31,21 @@ let connected = false;
 export const isInCall = (): boolean => connected;
 
 /**
+ * Hang up this player's connected call, as the phone's own end button does (MICA-477). For the
+ * client `SetPhoneEnabled(false)` export: the server cannot see that flag, so a phone a job
+ * script confiscates here would otherwise keep its call, and its voice channel, up. Asks for
+ * nothing a player could not already ask for by pressing end; the server tears down both sides
+ * and its `ended` paints the page idle. Nothing is sent when no call is connected, and the flag
+ * is cleared at once, so a second confiscation before that `ended` sends nothing either.
+ */
+export const hangUpConnectedCall = (): void => {
+  if (!connected) return;
+  connected = false;
+  stopListening();
+  TriggerServerEvent('mica:server:phone:end');
+};
+
+/**
  * The number a dial names, or null when it is not one (MICA-466).
  *
  * Every caller in `web/` sends `{ number }` as a string — the dialer, a contact, a job line, a

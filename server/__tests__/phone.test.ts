@@ -124,7 +124,8 @@ import { __setVoiceBackend } from '../lib/speakerphone';
 import { __setDeviceResolvers } from '../lib/deviceIdentity';
 import { PlayerFacingError } from '../lib/errors';
 import { __resetDeviceEnabledState, recordDeviceEnabled } from '../lib/DeviceEnabledState';
-import { installTestPhone, TEST_PHONE_ID } from './phoneStub';
+import { installTestPhone, refusePhone, TEST_PHONE_ID } from './phoneStub';
+import { __phoneStateSubscribers } from '../lib/deviceItem';
 
 const START = 'mica:server:phone:start';
 const ANSWER = 'mica:server:phone:answer';
@@ -1764,6 +1765,30 @@ describe('group ring (MICA-307)', () => {
     expect([isInCall(1), isInCall(5), isInCall(6)]).toEqual([true, true, true]);
   });
 
+  // MICA-477: a candidate whose phone is taken while it rings leaves alone, as declining does.
+  it('lets a ringing candidate whose phone is confiscated leave alone, as their decline does', async () => {
+    ringLine([5, 6]);
+    await placeCall(1, LINE);
+    (globalThis as any).emitNet.mockClear();
+
+    recordDeviceEnabled(5, 'phone', false);
+
+    expect(sent(ENDED)).toEqual([5]);
+    expect([isInCall(1), isInCall(5), isInCall(6)]).toEqual([true, false, true]);
+    expect(createCalls()).toEqual([]);
+  });
+
+  it("ends a ringing group call for everyone when the caller's phone is confiscated", async () => {
+    ringLine([5, 6]);
+    await placeCall(1, LINE);
+    (globalThis as any).emitNet.mockClear();
+
+    recordDeviceEnabled(1, 'phone', false);
+
+    expect(sent(ENDED).sort()).toEqual([1, 5, 6]);
+    expect([isInCall(1), isInCall(5), isInCall(6)]).toEqual([false, false, false]);
+  });
+
   it('labels the line with its number when it has no label', async () => {
     registerNumber(LINE, { onCall: () => ({ action: 'ring', sources: [5] }) }, OWNER);
     await placeCall(1, LINE);
@@ -2351,9 +2376,11 @@ describe('a ring needs a phone the target may use (MICA-474)', () => {
       expect(isInCall(2)).toBe(true);
       holdsNone('CID_TARGET')();
     });
+    // Since MICA-477 the confiscation also ends the call it was on; its rows land first.
     const busyConfiscated = await dial('555-0002', async () => {
       await placeCall(3, '555-0002');
       recordDeviceEnabled(2, 'phone', false);
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
     expect(busyNoPhone).toEqual(block);
@@ -2506,6 +2533,8 @@ describe('a ring needs a phone the target may use (MICA-474)', () => {
     expect(returned.result).toBe('placed');
   });
 
+  // Since MICA-477 the confiscation ends the ring itself, so a returned phone has nothing left
+  // to pick up. The answer gate stays as the second line; the positive twin is the plain answer.
   it('ignores an answer from a target whose phone was taken while it rang', async () => {
     await fire(START, 1, '555-0002');
     recordDeviceEnabled(2, 'phone', false);
@@ -2514,6 +2543,10 @@ describe('a ring needs a phone the target may use (MICA-474)', () => {
     expect(emitCalls().some(([event]) => event === 'mica:client:phone:accepted')).toBe(false);
 
     recordDeviceEnabled(2, 'phone', true);
+    await fire(ANSWER, 2);
+    expect(emitCalls().some(([event]) => event === 'mica:client:phone:accepted')).toBe(false);
+
+    await fire(START, 1, '555-0002');
     await fire(ANSWER, 2);
     expect(emitCalls().filter(([event]) => event === 'mica:client:phone:accepted')).toHaveLength(2);
   });
@@ -3213,5 +3246,214 @@ describe('pma-voice channels are placed by the server (MICA-341)', () => {
 
       expect(setCall).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * MICA-477: a phone taken while a call is going ends the call, through the hang-up's own
+ * teardown. Since MICA-474 a confiscated phone was not rung, but a call already ringing or
+ * connected was left up, and the player went on talking on a phone they no longer held. Each
+ * case is held to what `phone:end` from that side does: both parties told `ended`, both taken
+ * out of the voice channel, and a row for each side.
+ */
+describe('a phone taken mid-call ends the call (MICA-477)', () => {
+  const setCall = vi.fn();
+  const channels = new Map<number, number>();
+
+  beforeEach(() => {
+    channels.clear();
+    setCall.mockReset();
+    setCall.mockImplementation((src: number, channel: number) => {
+      if (channel === 0) channels.delete(src);
+      else channels.set(src, channel);
+    });
+    __setVoiceBackend({
+      ready: () => true,
+      setCall,
+      channelOf: (src) => channels.get(src) ?? 0,
+      clearChannel: (src) => channels.delete(src)
+    });
+  });
+
+  afterEach(() => {
+    __setVoiceBackend();
+    installTestPhone();
+  });
+
+  /** The phone-state hook, as `lib/deviceItem.ts` runs it on the client's inventory relay. */
+  const phoneStateChanged = (src: number) => {
+    const subscriber = __phoneStateSubscribers().find(({ name }) => name === 'phone-call');
+    expect(subscriber, 'Phone.ts subscribes to phone-state changes').toBeDefined();
+    subscriber!.run(src);
+  };
+  const confiscate = (src: number) => recordDeviceEnabled(src, 'phone', false);
+  const takeItem = (src: number) => {
+    refusePhone();
+    phoneStateChanged(src);
+  };
+  const connected = async () => {
+    await fire(START, 1, '555-0002');
+    await fire(ANSWER, 2);
+    (globalThis as any).emitNet.mockClear();
+    dbMock.insert.mockClear();
+    setCall.mockClear();
+  };
+  const ringing = async () => {
+    await fire(START, 1, '555-0002');
+    (globalThis as any).emitNet.mockClear();
+    dbMock.insert.mockClear();
+    setCall.mockClear();
+  };
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** Copied: `mock.calls` is a live array the next case's setup would go on writing into. */
+  const snapshot = () => ({
+    ended: endedCalls().map((call) => [...call]),
+    rows: createCalls().map(([, params]) => [params[0], params[2]]),
+    voice: setCall.mock.calls.map((call) => [...call])
+  });
+
+  /** What the same side's hang-up does, on a fresh call of the same kind. */
+  const hangUpOutcome = async (setup: () => Promise<void>, side: number) => {
+    await setup();
+    await fire(END, side);
+    const outcome = snapshot();
+    __resetCalls();
+    return outcome;
+  };
+  const outcomeOf = async (setup: () => Promise<void>, take: () => void | Promise<void>) => {
+    await setup();
+    await take();
+    await settle();
+    return snapshot();
+  };
+
+  for (const [what, setup, kinds] of [
+    ['connected', connected, ['outgoing', 'incoming']],
+    ['ringing', ringing, ['outgoing', 'missed']]
+  ] as const) {
+    for (const [side, label] of [
+      [1, 'caller'],
+      [2, 'target']
+    ] as const) {
+      it(`ends a ${what} call when the ${label}'s phone is confiscated, as their hang-up does`, async () => {
+        const hangUp = await hangUpOutcome(setup, side);
+        const taken = await outcomeOf(setup, () => confiscate(side));
+
+        expect(taken.ended).toEqual([
+          ['mica:client:phone:ended', 1],
+          ['mica:client:phone:ended', 2]
+        ]);
+        expect(taken.rows).toEqual([
+          ['CID_CALLER', kinds[0]],
+          ['CID_TARGET', kinds[1]]
+        ]);
+        expect(taken).toEqual(hangUp);
+        expect([isInCall(1), isInCall(2)]).toEqual([false, false]);
+      });
+
+      it(`ends a ${what} call when the phone item leaves the ${label}'s inventory`, async () => {
+        const hangUp = await hangUpOutcome(setup, side);
+        const taken = await outcomeOf(setup, () => takeItem(side));
+
+        expect(taken).toEqual(hangUp);
+        expect([isInCall(1), isInCall(2)]).toEqual([false, false]);
+      });
+    }
+  }
+
+  it('takes both parties of a connected call out of the voice channel', async () => {
+    await connected();
+    expect(channels.size).toBe(2);
+    confiscate(2);
+    expect(setCall.mock.calls).toEqual([
+      [1, 0],
+      [2, 0]
+    ]);
+    expect(channels.size).toBe(0);
+  });
+
+  it('writes the duration a connected call ran', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await fire(START, 1, '555-0002');
+      await fire(ANSWER, 2);
+      dbMock.insert.mockClear();
+      vi.setSystemTime(Date.now() + 42_000);
+      confiscate(1);
+      await settle();
+      expect(createCalls().map(([, params]) => params.includes(42))).toEqual([true, true]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Review: a dial holds no key while it asks whether the target blocked the caller, so a
+  // confiscation inside that await has no call to end. The dial must notice it afterwards.
+  it('refuses a dial whose phone is confiscated while it asks about a block', async () => {
+    dbMock.scalar.mockImplementationOnce(async () => {
+      confiscate(1);
+      return null;
+    });
+    await fire(START, 1, '555-0002');
+
+    const sent = emitCalls().map(([event, dest]) => [event, dest]);
+    expect(sent).not.toContainEqual(['mica:client:phone:incoming', 2]);
+    expect(sent).toContainEqual(['mica:client:phone:failed', 1]);
+    expect([isInCall(1), isInCall(2)]).toEqual([false, false]);
+    await fire(ANSWER, 2);
+    expect(sent.some(([event]) => event === 'mica:client:phone:accepted')).toBe(false);
+    expect(emitCalls().some(([event]) => event === 'mica:client:phone:accepted')).toBe(false);
+  });
+
+  it('places the same dial when nothing is taken during the block check (the twin)', async () => {
+    dbMock.scalar.mockImplementationOnce(async () => null);
+    await fire(START, 1, '555-0002');
+    expect(emitCalls().map(([event, dest]) => [event, dest])).toContainEqual([
+      'mica:client:phone:incoming',
+      2
+    ]);
+  });
+
+  // The twins: each of these must leave the call exactly as it was.
+  it('leaves the call up when the phone is still in hand after an inventory change', async () => {
+    await connected();
+    phoneStateChanged(2);
+    phoneStateChanged(1);
+    expect(endedCalls()).toEqual([]);
+    expect([isInCall(1), isInCall(2)]).toEqual([true, true]);
+  });
+
+  it('leaves the call up when only the tablet is confiscated, or the phone is returned', async () => {
+    await connected();
+    recordDeviceEnabled(2, 'tablet', false);
+    recordDeviceEnabled(2, 'phone', true);
+    expect(endedCalls()).toEqual([]);
+    expect([isInCall(1), isInCall(2)]).toEqual([true, true]);
+  });
+
+  it("leaves somebody else's call up", async () => {
+    await connected();
+    confiscate(3);
+    takeItem(3);
+    expect(endedCalls()).toEqual([]);
+    expect([isInCall(1), isInCall(2)]).toEqual([true, true]);
+  });
+
+  it('leaves the call up, and says so, when the inventory count throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await connected();
+    // After the call is up: placing and answering fail closed on a count that throws.
+    __setDeviceResolvers({
+      forRequest: async () => TEST_PHONE_ID,
+      forCitizen: async () => TEST_PHONE_ID,
+      deviceInHand: () => {
+        throw new Error('inventory export missing');
+      }
+    });
+    phoneStateChanged(2);
+    expect(endedCalls()).toEqual([]);
+    expect(isInCall(2)).toBe(true);
+    expect(String(vi.mocked(console.error).mock.calls.at(-1)?.[0])).toContain('left up');
   });
 });

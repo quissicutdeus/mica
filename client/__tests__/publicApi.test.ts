@@ -25,8 +25,11 @@ vi.mock('../game/Freelook', () => ({ Freelook: freelook }));
 vi.mock('../services/Battery', () => battery);
 vi.mock('../services/DeviceItem', () => itemCheck);
 // `Call.ts` registers NUI callbacks at import; its own suite drives the flag from the
-// server's events, so here it is the accessor alone.
-vi.mock('../services/Call', () => ({ isInCall: () => callState.connected }));
+// server's events, so here it is the accessor and an inert hang-up (`serverEndedCall.test.ts`).
+vi.mock('../services/Call', () => ({
+  isInCall: () => callState.connected,
+  hangUpConnectedCall: () => {}
+}));
 vi.mock('../lib/FrameworkBridge', () => ({
   FrameworkBridge: { getPhoneNumber: () => bridge.number }
 }));

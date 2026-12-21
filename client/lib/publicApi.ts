@@ -20,14 +20,14 @@
  * Registered from `client.ts` after the services, the way `server/lib/publicApi.ts` is from
  * `server.ts`, so every handler the exports reach for exists before anything can call one.
  */
-import { DEFAULT_DEVICE, isDeviceId, type DeviceId } from '@mica/shared/devices';
+import { DEFAULT_DEVICE, DEVICES, isDeviceId, type DeviceId } from '@mica/shared/devices';
 import { ok, fail, type ExportOutcome } from '@mica/shared/exports';
 import { DeviceState } from './DeviceState';
 import { openDevice, closeDevice, setDeviceEnabled, toggleDevice } from './DeviceVisibility';
 import { sendNuiMessage } from './nui';
 import { FrameworkBridge } from './FrameworkBridge';
 import { isAppDisabled } from './ownerConfig';
-import { isInCall } from '../services/Call';
+import { hangUpConnectedCall, isInCall } from '../services/Call';
 
 /** Bumped when an existing export changes shape, not when one is added -- the server's rule. */
 export const MICA_CLIENT_API_VERSION = 1;
@@ -169,6 +169,9 @@ export const registerClientApi = (): void => {
       const device = deviceFrom(rawDevice);
       if (!device) return badDevice<undefined>(rawDevice);
       setDeviceEnabled(device, enabled);
+      // A confiscated phone hangs up (MICA-477). The server ends the call itself when its own
+      // export confiscates; this flag it never sees, so this side ends the call it is on.
+      if (!enabled && DEVICES[device].chrome.calls) hangUpConnectedCall();
       return ok();
     })
   );

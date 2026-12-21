@@ -22,3 +22,5 @@ instead — the break-proof, scratchpad and warm-`.d.ts` notes moved there.
 - [Fake timers before the client import](fake-timers-before-the-client-import.md)
   — `vi.hoisted`, then drain; an import-time timer is real otherwise (CI
   run 1866)
+- [The harness's `CreateObject` answers 0](harness-createobject-answers-zero.md)
+  — no prop, so `removeProp` deletes nothing unless the suite stubs a handle

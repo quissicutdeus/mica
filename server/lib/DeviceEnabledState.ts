@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { DeviceId } from '@mica/shared/devices';
+import { reasonOf } from './sqlErrors';
 
 /**
  * Which devices the server's `SetPhoneEnabled` export last confiscated, per source (MICA-474).
@@ -25,8 +26,9 @@ import type { DeviceId } from '@mica/shared/devices';
  * In-memory, like `PhoneOpenState.ts` and `LockState.ts`. A restart clears it, as it clears the
  * client's flag; a resource that confiscates has to reapply it after one, as it always had to.
  *
- * Imports nothing at runtime: `publicApi.ts` writes it and `services/Phone.ts` reads it, and
- * `publicApi.ts` imports `Phone.ts`, so anything this imported could close a cycle.
+ * Imports only `sqlErrors.ts`, which imports nothing: `publicApi.ts` writes this and
+ * `services/Phone.ts` reads it, and `publicApi.ts` imports `Phone.ts`, so anything this imported
+ * that reached either could close a cycle.
  */
 const confiscated = new Set<string>();
 
@@ -36,10 +38,44 @@ const keyOf = (source: number, device: DeviceId): string => `${source}:${device}
 export const isDeviceConfiscated = (source: number, device: DeviceId): boolean =>
   confiscated.has(keyOf(source, device));
 
-/** For `SetPhoneEnabled` alone. Not net-reachable: only another resource's export call sets it. */
+/** Told that a source's device has just been confiscated. */
+type ConfiscationListener = (source: number, device: DeviceId) => void;
+
+const confiscationListeners: { name: string; run: ConfiscationListener }[] = [];
+
+/**
+ * Whoever has to act on a confiscation as it happens (MICA-477): `services/Phone.ts` ends any
+ * call the player is on. Registered rather than imported, for the cycle the note above gives.
+ * Each listener is its own failure, logged and never raised into the export that confiscated.
+ */
+export const onDeviceConfiscated = (name: string, run: ConfiscationListener): void => {
+  confiscationListeners.push({ name, run });
+};
+
+/**
+ * For `SetPhoneEnabled` alone. Not net-reachable: only another resource's export call sets it.
+ *
+ * A disable tells every `onDeviceConfiscated` listener after it is recorded, so a listener that
+ * asks `isDeviceConfiscated` already gets yes. Told on every disable, not only a change: a second
+ * confiscation of a phone already taken finds nothing left to end, and costs nothing.
+ */
 export const recordDeviceEnabled = (source: number, device: DeviceId, enabled: boolean): void => {
-  if (enabled) confiscated.delete(keyOf(source, device));
-  else confiscated.add(keyOf(source, device));
+  if (enabled) {
+    confiscated.delete(keyOf(source, device));
+    return;
+  }
+  confiscated.add(keyOf(source, device));
+  for (const { name, run } of confiscationListeners) {
+    try {
+      run(source, device);
+    } catch (error) {
+      console.error(
+        `[mica] confiscation listener '${name}' threw for source ${source}. The ${device} is ` +
+          'still recorded as confiscated; the other listeners still ran.',
+        reasonOf(error)
+      );
+    }
+  }
 };
 
 /** Test seam: the set is module state that would otherwise leak between cases. */

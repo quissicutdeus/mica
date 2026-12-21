@@ -41,7 +41,8 @@ import {
 import { traceOf } from '../lib/sqlErrors';
 import { who } from '../lib/who';
 import { withoutOwnerKeys } from '../lib/replyShape';
-import { isDeviceConfiscated } from '../lib/DeviceEnabledState';
+import { isDeviceConfiscated, onDeviceConfiscated } from '../lib/DeviceEnabledState';
+import { onPhoneStateChanged } from '../lib/deviceItem';
 
 const EMERGENCY_NUMBER_CONVAR = 'mica_emergency_number';
 const DEFAULT_EMERGENCY_NUMBER = '911';
@@ -958,6 +959,13 @@ async function placeCallTo(
     if (dialled) tellCallerWhy(src, { kind: 'switched' });
     return 'caller_has_no_phone';
   }
+  // And a phone taken inside it (MICA-477 review): the call holds no key yet, so the
+  // confiscation's teardown found nothing to end, and the ring would go out from a phone the
+  // caller no longer has. Refused as `numberInHandOf` refuses one taken before the dial.
+  if (!phoneUsable(src)) {
+    if (dialled) tellCallerWhy(src, { kind: 'notHeld', message: PHONE_NOT_HELD });
+    return 'caller_has_no_phone';
+  }
 
   // A line is never refused by that answer, only timed by it — see above.
   if (!targetSrc && line) {
@@ -1377,6 +1385,76 @@ forgetOnPlayerLoaded('phone-call', (src, previousCitizenid) => {
     releaseCallFor(src, undefined, { src, citizenid: previousCitizenid });
   }
   speakerCharacterChanged(src);
+});
+
+/**
+ * Whether `src`'s phone has been taken from them, as far as the server can see (MICA-477):
+ * confiscated by `SetPhoneEnabled`, or — where this server gates on an item — no longer in their
+ * inventory.
+ *
+ * Unlike `phoneUsable`, this **fails open**: it ends a call that is already going, so only a
+ * definite answer may end one. A source the framework cannot name right now (a load in
+ * progress) and a count that threw are "not taken"; an inventory that cannot count is already
+ * "held" in `requireDeviceInHand`, for the reason `lib/deviceItem.ts` gives.
+ */
+const phoneTaken = (src: number): boolean => {
+  if (isDeviceConfiscated(src, 'phone')) return true;
+  const player = FrameworkBridge.getPlayer(src);
+  if (!player) return false;
+  try {
+    requireDeviceInHand(player, 'phone');
+    return false;
+  } catch (error) {
+    if (error instanceof PlayerFacingError) return true;
+    console.error(
+      `[mica] could not check whether source ${src} still holds the phone their call is on; ` +
+        'the call is left up.',
+      traceOf(error)
+    );
+    return false;
+  }
+};
+
+/**
+ * End the call of a player whose phone was taken (MICA-477), through the hang-up's own teardown
+ * (`releaseCallFor`, which `phone:end` runs): every party told `ended` and taken out of the
+ * channel, the speaker off, and a row for each side — outgoing and incoming once answered,
+ * outgoing and missed while it rang. A ringing group candidate leaves only themselves, as one
+ * declining does.
+ *
+ * Before MICA-477 a ring was refused to a confiscated phone (MICA-474) but a call already going
+ * was left alone, so the player kept talking on a phone they no longer held. A dial still waiting
+ * on a line's handler holds only a key; it is released, which stands that path down, and the
+ * phone is sent `failed` so its dialler is not left waiting.
+ */
+function endCallOfTakenPhone(src: number): void {
+  const callId = playerCalls[src];
+  if (!callId) return;
+  const reservation = !activeCalls[callId];
+  // A key taken by a character no longer on the source (a switch whose own teardown has not run
+  // yet) files this side's row under them, as that teardown would (MICA-336, `keyCharacter`).
+  const holder = keyCharacter.get(src);
+  const switched =
+    holder !== undefined && holder !== FrameworkBridge.getCitizenId(src)
+      ? { src, citizenid: holder }
+      : undefined;
+  releaseCallFor(src, undefined, switched);
+  // `releaseCallFor` already sends `failed` for a released reservation when `switched` is set.
+  if (reservation && !switched) emitNet('mica:client:phone:failed', src);
+}
+
+/** Confiscated by the `SetPhoneEnabled` export: ended at once. The tablet takes no calls. */
+onDeviceConfiscated('phone-call', (src, device) => {
+  if (device === 'phone') endCallOfTakenPhone(src);
+});
+
+/**
+ * Told the phone item may have left their inventory (MICA-477): the client's inventory relay,
+ * the item's use and a load all land here, and only a phone the server now sees gone ends a call.
+ * A switch's own teardown is `forgetOnPlayerLoaded`'s, above.
+ */
+onPhoneStateChanged('phone-call', (src) => {
+  if (playerCalls[src] && phoneTaken(src)) endCallOfTakenPhone(src);
 });
 
 /**
