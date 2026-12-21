@@ -76,6 +76,12 @@ export const distrustLockPolicy = (): number => {
  */
 let policyGeneration = 0;
 
+/**
+ * The identity change in progress, for a sweep that does not begin one itself to vouch with —
+ * the bare `rehydrateSettings` route (`shell/nuiMessages.ts`), as `wallpaperOwnerGeneration`.
+ */
+export const lockPolicyGeneration = (): number => policyGeneration;
+
 /** The new identity's settings have been applied, so the saved policy is theirs. */
 export const trustLockPolicy = (generation?: number): void => {
   if (generation !== undefined && generation !== policyGeneration) return;

@@ -13,6 +13,7 @@ import { setSignal } from './state/signal';
 import { time } from './state/time';
 import { hydrateSettingsOnCharacterLoad } from '../host/facets/storage';
 import { trustWallpaperOwner, wallpaperOwnerGeneration } from './state/wallpaper';
+import { lockPolicyGeneration, trustLockPolicy } from './state/lockScreen';
 import { bootstrapStores, forgetCharacterData, resetBootstrapState } from './state/bootstrap';
 import { reloadCharacterLock } from './state/deviceIdentity';
 import { toast } from './state/toast';
@@ -308,17 +309,21 @@ export function createNuiMessageRouter(bridge: NotificationBridge) {
      * correct here in a way it is not at page load.
      */
     rehydrateSettings: () => {
-      // Any sweep that applies vouches for the wallpaper photo's owner, not only
-      // `sweepAndTrust`'s (MICA-433): a character load sends this route *and*
-      // `rehydrateShell`, and if only the other one's sweep failed the photo would stay hidden
-      // all session. Held to the generation on hand when this one was asked, so a sweep an
-      // identity change has overtaken still cannot vouch. `rehydrateShell` arrives first —
-      // `lib/shell.ts`'s player-loaded subscriber is registered before `Settings.ts`'s — so the
-      // generation here is already this load's; were the order ever reversed, this one would be
-      // refused and the photo stay hidden, which fails closed rather than open.
-      const generation = wallpaperOwnerGeneration();
+      // Any sweep that applies vouches for the wallpaper photo's owner and the saved lock
+      // policy, not only `sweepAndTrust`'s (MICA-433, MICA-434): a character load sends this
+      // route *and* `rehydrateShell`, and if only the other one's sweep failed the photo would
+      // stay hidden, and the lock read the strict `'onClose'`, all session. Each held to the
+      // generation on hand when this one was asked, so a sweep an identity change has overtaken
+      // still cannot vouch. `rehydrateShell` arrives first — `lib/shell.ts`'s player-loaded
+      // subscriber is registered before `Settings.ts`'s — so the generations here are already
+      // this load's; were the order ever reversed, this one would be refused and both stay
+      // distrusted, which fails closed rather than open.
+      const wallpaperGeneration = wallpaperOwnerGeneration();
+      const policyGeneration = lockPolicyGeneration();
       void hydrateSettingsOnCharacterLoad().then((applied) => {
-        if (applied) trustWallpaperOwner(generation);
+        if (!applied) return;
+        trustWallpaperOwner(wallpaperGeneration);
+        trustLockPolicy(policyGeneration);
       });
     },
     rehydrateShell: () => {

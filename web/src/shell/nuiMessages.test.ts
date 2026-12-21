@@ -51,6 +51,8 @@ import {
   trustWallpaperOwner,
   wallpaperStore
 } from './state/wallpaper';
+import { autoLockPolicy, evaluateLockOnOpen, isLocked, trustLockPolicy } from './state/lockScreen';
+import { hasPasscode, passcodeAnswerFor } from '../services/passcode';
 import { flushPendingWrites } from '../host/settingsSync';
 import { storage } from '../host/facets/storage';
 
@@ -742,5 +744,99 @@ describe('the wallpaper photo across both character-load routes', () => {
     await settle();
 
     expect(get(wallpaperStore)).toEqual(DEFAULT_WALLPAPER);
+  });
+});
+
+/**
+ * MICA-434: the saved lock policy rides the same two sweeps as the photo above. Distrusted at the
+ * start of the load, it reads the strict `'onClose'` until a sweep applies — and the bare
+ * `rehydrateSettings` sweep counts, or a failure of `rehydrateShell`'s alone would keep the
+ * strict policy all session while this character's own setting had in fact arrived.
+ */
+describe('the saved lock policy across both character-load routes', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** This character skips the lock, and the server says so. */
+  const rows = [{ app: 'settings', setting_key: 'auto_lock_policy', setting_value: '"never"' }];
+
+  /** Judge the lock as an open would, for a phone known to have a passcode. */
+  const lockedOnOpen = () => {
+    hasPasscode.set(true);
+    passcodeAnswerFor.set('phone');
+    evaluateLockOnOpen();
+    return get(isLocked);
+  };
+
+  beforeEach(() => {
+    settingsServiceMock.fetchSettings.mockClear();
+    trustLockPolicy();
+    autoLockPolicy.set('never');
+    flushPendingWrites();
+  });
+
+  afterEach(async () => {
+    await settle();
+    trustLockPolicy();
+    autoLockPolicy.set('onClose');
+    flushPendingWrites();
+    hasPasscode.set(false);
+    passcodeAnswerFor.set(null);
+    isLocked.set(false);
+  });
+
+  it("trusts it when rehydrateShell's sweep fails but rehydrateSettings' applies", async () => {
+    settingsServiceMock.fetchSettings
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(rows);
+
+    expect(route(message('rehydrateShell'))).toBe(true);
+    expect(route(message('rehydrateSettings'))).toBe(true);
+    await vi.waitFor(() => {
+      expect(settingsServiceMock.fetchSettings).toHaveBeenCalledTimes(2);
+    });
+    await settle();
+    await settle();
+
+    expect(get(autoLockPolicy)).toBe('never');
+    expect(lockedOnOpen(), "this character's own 'never', not the strict default").toBe(false);
+  });
+
+  it('keeps the strict policy when both sweeps fail', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    settingsServiceMock.fetchSettings
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockRejectedValueOnce(new Error('timeout'));
+
+    route(message('rehydrateShell'));
+    route(message('rehydrateSettings'));
+    await vi.waitFor(() => {
+      expect(settingsServiceMock.fetchSettings).toHaveBeenCalledTimes(2);
+    });
+    await settle();
+    await settle();
+
+    expect(lockedOnOpen(), "the previous character's 'never' does not carry over").toBe(true);
+  });
+
+  it('does not let a bare sweep that an identity change overtook vouch for it', async () => {
+    let finishSweepA: (answer: unknown) => void = () => {};
+    settingsServiceMock.fetchSettings
+      .mockImplementationOnce(() => new Promise((resolve) => (finishSweepA = resolve)))
+      .mockRejectedValueOnce(new Error('timeout'));
+
+    // A's settings sweep is out when B loads, and B's own sweep fails.
+    route(message('rehydrateSettings'));
+    route(message('rehydrateShell'));
+    await vi.waitFor(() => {
+      expect(settingsServiceMock.fetchSettings).toHaveBeenCalledTimes(2);
+    });
+    await settle();
+
+    // A's lands last and applies — A's 'never', for A.
+    finishSweepA(rows);
+    await settle();
+    await settle();
+
+    expect(lockedOnOpen()).toBe(true);
   });
 });
