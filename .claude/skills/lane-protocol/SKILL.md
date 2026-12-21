@@ -78,11 +78,15 @@ worktree under `.claude/worktrees/<callsign>-<topic>`, with its own
 `pnpm install --frozen-lockfile --offline`, copy in the files you need, break
 and restore there, and remove it when you are done. Stop only processes you
 started, by PID: a `pkill -f` pattern also kills a sibling's run.
+`.claude/hooks/lane-checkout-guard.sh` enforces this for every lane, refusing in
+the main checkout a backup-named file, a tracked file overwritten from a copy or
+from git, and an in-place rewrite run with a gate; a break made with Edit alone
+it cannot see.
 
 Inside that worktree, or in a worktree lane's own tree: break the code with the
 Edit tool, run the gate as its own Bash call with literal paths, restore with
-Edit, then rerun the real gate. A one-liner that rewrites a file through a shell
-variable is refused by the worktree guard and proves nothing.
+Edit, then rerun the real gate. Skip a one-liner that rewrites a file through a
+shell variable: nothing shows what it changed, so nothing shows it was undone.
 
 ## Find the e2e spec before you say there is none
 

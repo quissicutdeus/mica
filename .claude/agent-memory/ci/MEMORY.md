@@ -22,3 +22,6 @@ lane needs goes to `lane-protocol` instead.
 - [A Renovate package-name rule also holds npm aliases](renovate-package-rule-holds-npm-aliases.md)
 - [An overrides edit makes an offline pnpm install fail](pnpm-overrides-edit-defeats-offline-install.md)
 - [svelte-check --tsgo needs a content mapper and caches in .svelte-check](svelte-check-tsgo-needs-a-content-mapper.md)
+- [A hook payload names the agent](hook-payload-names-the-agent.md) — lead vs
+  teammate vs subagent fields; settings.local hooks hot-reload; a headless probe
+  hits permissions first
