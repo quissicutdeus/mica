@@ -102,6 +102,7 @@ const FLOW_CHECKS = {
   reports: { standalone: 14, qb: 14 },
   privacy: { standalone: 30, qb: 30 },
   leftThread: { standalone: 15, qb: 15 },
+  inboxPaging: { standalone: 10, qb: 10 },
   characterSwitch: { standalone: 0, qb: 18 },
   matrix: { standalone: 8, qb: 8 }
 };
@@ -174,7 +175,9 @@ const buildBundle = async () => {
         `export { shapeOf, synthesize } from '${root}/server/__tests__/schemaShapes.ts';`,
         `export { __resetRateLimits } from '${root}/server/lib/rateLimit.ts';`,
         // So the matrix can quiesce Battery's wall-clock tick before it diffs the tables.
-        `export { __resetBatteryState } from '${root}/server/services/Battery.ts';`
+        `export { __resetBatteryState } from '${root}/server/services/Battery.ts';`,
+        // So the matrix can start a crash round that cannot bust under its control (MICA-490).
+        `export { __setCrashDrawForTests } from '${root}/server/services/Casino.ts';`
       ].join('\n'),
       resolveDir: root,
       loader: 'ts'
@@ -508,6 +511,12 @@ const startShape = async ({ db, kind }) => {
     blockRow,
     unblockRow,
     rows,
+    /**
+     * A statement on the oxmysql session itself, the one every query of the shipped server runs
+     * on, answered through its `typeCast` — for a flow that sets that session's time zone
+     * (MICA-489). Only between steps, after `settle`: nothing of the server's is in flight.
+     */
+    oxSession: async (sql, params = []) => (await ox.query(sql, params))[0],
     settle,
     /**
      * Forget what this process knows of every number — the sync's per-phone cache and the
@@ -2657,6 +2666,190 @@ const runLeftThread = async (shape, { A, B, D }) => {
   );
 };
 
+/* ------------------------------------------------------------------ inbox paging */
+
+/** Epoch seconds of a UTC `YYYY-MM-DDTHH:MM:SS`. */
+const utcSeconds = (iso) => Date.parse(`${iso}Z`) / 1000;
+
+/**
+ * The inbox's seeded positions, newest first as written; the walk's expected order is these
+ * sorted by instant, then id, both descending. `tie` shares a second with the one before it.
+ * The two `fallBack` instants are an hour apart and both read 02:30 on Europe/Berlin's wall
+ * clock on 2026-10-25, the night it falls back: the earlier instant goes on the thread created
+ * later (the higher id), so a keyset on the wall time with the id as tiebreak puts them in the
+ * wrong order. `empty` is a thread nobody has written in, placed by its own `updated_at`.
+ */
+const INBOX_SEEDS = [
+  { at: '2026-10-26T12:00:00' },
+  { at: '2026-10-26T11:00:00' },
+  { at: '2026-10-26T11:00:00', tie: true },
+  { at: '2026-10-25T12:00:00', empty: true },
+  { at: '2026-10-25T01:30:00', fallBack: 'CET' },
+  { at: '2026-10-25T00:30:00', fallBack: 'CEST' },
+  { at: '2026-10-24T09:00:00' },
+  { at: '2026-10-23T09:00:00' },
+  { at: '2026-10-22T09:00:00' }
+];
+const INBOX_ZONE = 'Europe/Berlin';
+const INBOX_LIMITS = [1, 2, 3];
+
+/**
+ * The inbox pages past its first screen (MICA-489). oxmysql answers a `timestamp` as epoch
+ * milliseconds, which the old cursor builder could not read, so `nextCursor` was null on every
+ * real server and no inbox paged at all; every unit fixture fed it a string or a `Date`. This
+ * walks `conversations:get` through the oxmysql stand-in's own `typeCast`, cursor by cursor,
+ * with the session and this process both on a daylight-saving zone, over threads seeded for
+ * at least three pages at every limit walked, a tie on one second, a thread with no messages
+ * and a pair straddling the 2026-10-25 fall-back.
+ *
+ * Every thread is 1's, created and written in through the shipped handlers; only the times
+ * are set behind them, in a UTC session, since nothing a player sends picks its own
+ * timestamp. 1's earlier threads are in the walk too: it must hold each of 1's live threads on
+ * this phone exactly once (counted straight from the tables), and the seeded ones in order.
+ */
+const runInboxPaging = async (shape, { A }) => {
+  const { kind } = shape;
+  const call = (src, service, action, data) => {
+    shape.bundle().__resetRateLimits();
+    return shape.call(src, service, action, data);
+  };
+  const others = [await shape.numberOf(PEOPLE[2]), await shape.numberOf(PEOPLE[4])];
+
+  step(`${kind}: 1 opens ${INBOX_SEEDS.length} group threads and writes in all but one`);
+  const seeded = [];
+  for (const seed of INBOX_SEEDS) {
+    const thread = await call(A, 'conversations', 'create', { participants: others });
+    if (!(thread?.id > 0))
+      throw new Error(`a seeded thread was not created: ${JSON.stringify(thread)}`);
+    if (!seed.empty) {
+      const sent = await call(A, 'messages', 'send', {
+        conversation_id: thread.id,
+        message: `inbox ${seed.at}`
+      });
+      if (!sent || sent.error !== undefined || sent.ok === false) {
+        throw new Error(`a seeded text was not sent: ${JSON.stringify(sent)}`);
+      }
+    }
+    seeded.push({ ...seed, id: thread.id, epoch: utcSeconds(seed.at) });
+  }
+  await shape.settle();
+
+  // The times, in a UTC session so `FROM_UNIXTIME` names one instant even in the repeated hour.
+  const [{ tz: adminZone }] = await shape.rows('SELECT @@session.time_zone AS tz');
+  await shape.rows("SET time_zone = '+00:00'");
+  try {
+    for (const s of seeded) {
+      const changed = s.empty
+        ? await shape.rows(
+            'UPDATE `mica_messages_conversations` SET `updated_at` = FROM_UNIXTIME(?) WHERE `id` = ?',
+            [s.epoch, s.id]
+          )
+        : await shape.rows(
+            'UPDATE `mica_messages` SET `created_at` = FROM_UNIXTIME(?) WHERE `conversation_id` = ?',
+            [s.epoch, s.id]
+          );
+      if (changed.affectedRows !== 1) {
+        throw new Error(`seeding thread ${s.id} at ${s.at} changed ${changed.affectedRows} rows`);
+      }
+    }
+  } finally {
+    await shape.rows('SET time_zone = ?', [adminZone]);
+  }
+
+  const expected = [...seeded].sort((x, y) => y.epoch - x.epoch || y.id - x.id).map((s) => s.id);
+  const [{ device }] = await shape.rows(
+    'SELECT `device_id` AS device FROM `mica_messages_participants` WHERE `conversation_id` = ? AND `citizenid` = ?',
+    [seeded[0].id, shape.citizenOf(PEOPLE[1])]
+  );
+  const [{ n: total }] = await shape.rows(
+    'SELECT COUNT(*) AS n FROM `mica_messages_participants` me ' +
+      'JOIN `mica_messages_conversations` c ON c.`id` = me.`conversation_id` ' +
+      "WHERE me.`citizenid` = ? AND me.`device_id` = ? AND me.`left_at` IS NULL AND c.`status` = 'active'",
+    [shape.citizenOf(PEOPLE[1]), device]
+  );
+
+  const [{ tz: oxZone }] = await shape.oxSession('SELECT @@session.time_zone AS tz');
+  const processZone = process.env.TZ;
+  await shape.oxSession('SET time_zone = ?', [INBOX_ZONE]);
+  process.env.TZ = INBOX_ZONE;
+  try {
+    const [fall] = await shape.oxSession(
+      "SELECT @@session.time_zone AS tz, DATE_FORMAT(FROM_UNIXTIME(?), '%Y-%m-%d %H:%i:%s') AS cet, " +
+        "DATE_FORMAT(FROM_UNIXTIME(?), '%Y-%m-%d %H:%i:%s') AS cest",
+      [utcSeconds('2026-10-25T01:30:00'), utcSeconds('2026-10-25T00:30:00')]
+    );
+    check(
+      `${kind}: the server's session and process are on ${INBOX_ZONE}, where two seeded instants share a wall time`,
+      [fall.tz, Intl.DateTimeFormat().resolvedOptions().timeZone, fall.cet, fall.cest],
+      [INBOX_ZONE, INBOX_ZONE, '2026-10-25 02:30:00', '2026-10-25 02:30:00']
+    );
+
+    for (const limit of INBOX_LIMITS) {
+      step(`${kind}: 1 walks the inbox ${limit} at a time`);
+      const walked = [];
+      const cursors = new Set();
+      let pages = 0;
+      let cursor = null;
+      // Page 1's own `nextCursor`, the one the old builder always answered null (MICA-489).
+      let firstCursor = null;
+      // Ids a page repeats from the page before it; a boundary drawn off the wrong key re-serves.
+      let repeated = 0;
+      const sizes = [];
+      let previous = new Set();
+      do {
+        const page = await call(A, 'conversations', 'get', { limit, cursor });
+        if (!Array.isArray(page?.rows)) throw new Error(`a page failed: ${JSON.stringify(page)}`);
+        pages += 1;
+        const ids = page.rows.map((r) => r.id);
+        repeated += ids.filter((id) => previous.has(id)).length;
+        previous = new Set(ids);
+        sizes.push(ids.length);
+        walked.push(...ids);
+        cursor = page.nextCursor ?? null;
+        if (pages === 1) firstCursor = cursor;
+        const key = JSON.stringify(cursor);
+        if (cursor !== null && cursors.has(key)) {
+          throw new Error(`limit ${limit}: the cursor ${key} came back twice; the walk never ends`);
+        }
+        cursors.add(key);
+        if (pages > total + 2) throw new Error(`limit ${limit}: the walk ran past ${pages} pages`);
+      } while (cursor !== null);
+      const fullPages = Math.floor(total / limit);
+      check(
+        `${kind}: at limit ${limit} page 1 answers a cursor, every page is full but the last, and none repeats the page before`,
+        {
+          firstCursor: typeof firstCursor?.time === 'string' && firstCursor.id > 0,
+          sizes,
+          repeated
+        },
+        {
+          firstCursor: true,
+          sizes: [
+            ...Array.from({ length: fullPages }, () => limit),
+            ...(total % limit ? [total % limit] : [])
+          ],
+          repeated: 0
+        }
+      );
+      check(
+        `${kind}: at limit ${limit} the walk takes ${Math.ceil(total / limit)} pages and holds each of 1's ${total} threads once`,
+        { pages, threads: walked.length, distinct: new Set(walked).size },
+        { pages: Math.ceil(total / limit), threads: total, distinct: total }
+      );
+      const seededIds = new Set(expected);
+      check(
+        `${kind}: at limit ${limit} the ${expected.length} seeded threads come in order — the tie by id, the fall-back pair by instant`,
+        walked.filter((id) => seededIds.has(id)),
+        expected
+      );
+    }
+  } finally {
+    await shape.oxSession('SET time_zone = ?', [oxZone]);
+    if (processZone === undefined) delete process.env.TZ;
+    else process.env.TZ = processZone;
+  }
+};
+
 /* ------------------------------------------------------------------ reports and reactions */
 
 /**
@@ -3022,7 +3215,22 @@ const runShape = async (db, kind) => {
     await flow(shape, 'reports', () => runReports(shape, live));
     await flow(shape, 'privacy', () => runPrivacy(shape, live));
     await flow(shape, 'leftThread', () => runLeftThread(shape, live));
-    await flow(shape, 'matrix', () => runAccessMatrix(shape, { check, step }));
+    await flow(shape, 'inboxPaging', () => runInboxPaging(shape, live));
+    /*
+     * The matrix diffs every table around each attack, so no wall-clock tick may write while it
+     * runs: Hodlr's 30 s price snapshot landed between two snapshots once and read as
+     * `notifications:clearNotifications` adding a price row (MICA-490). Every interval the
+     * bundle started is paused for the matrix and resumed after; the matrix settles before its
+     * first snapshot, so a tick already in flight lands first. Battery is quiesced inside it
+     * as well, since a connect reloads its state.
+     */
+    const paused = shape.runtime.pauseIntervals();
+    if (paused === 0) throw new Error(`${kind}: the bundle started no interval to pause`);
+    try {
+      await flow(shape, 'matrix', () => runAccessMatrix(shape, { check, step }));
+    } finally {
+      shape.runtime.resumeIntervals();
+    }
     // Qb only: a standalone source is one license until it drops, so nothing there switches.
     // Last, because it restarts the resource.
     if (kind === 'qb') {

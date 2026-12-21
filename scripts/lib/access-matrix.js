@@ -34,10 +34,11 @@
  *    row, a membership row the attacker would be added by: none. Neither the reply nor any push
  *    the attacker is sent may carry anything of the victim's that is not public (`secretsOf`):
  *    the private marker in every non-public row they wrote, their citizenid and license, and
- *    the value of every `private` text column on a public table they hold. The attack sends the
- *    victim no push at all, but the timer pushes every player gets (`AMBIENT_PUSHES`). A
- *    refusal before the action's own code ran (the rate limiter, a missing character) is a
- *    failure of the matrix, never a refusal.
+ *    the value of every `private` text column on a public table they hold, and the numbers in
+ *    `KEYED_SECRETS` (a crash round's point), matched by the key that carries them. The attack
+ *    sends the victim no push at all, but the timer pushes every player gets
+ *    (`AMBIENT_PUSHES`). A refusal before the action's own code ran (the rate limiter, a
+ *    missing character) is a failure of the matrix, never a refusal.
  * 2. **The positive control.** The victim — or, on a membership table, a member who did not
  *    create the row, which is the "a member is answered" half — sends the same action with the
  *    same shape about the same row. It must touch that row (change it, or write a row naming it),
@@ -123,6 +124,26 @@ const THIRD = { victim: 'member', attacker: 'member', member: 'admin', admin: 'm
 
 const PREFIX = 'mica:server:';
 const GENERIC = new Set(['get', 'create', 'update', 'delete']);
+/**
+ * The uniforms the matrix's crash rounds are drawn at (MICA-490). The victim's is small enough
+ * that the point reaches its 1000.00× cap at the highest edge the convar allows (20 %, which
+ * needs u ≤ 0.0008). Everyone else's is above that bound, so their point is below the cap at
+ * any edge (at most 500.00×, at least 400.00×, so still over 85 s from a bust): the victim's
+ * crash point is a value no other player's round holds, and seen in the attacker's reply it can
+ * only be the victim's (`secretsOf`).
+ */
+const CRASH_DRAW_AT_CAP = 1e-6;
+const CRASH_DRAW_BELOW_CAP = 0.002;
+/**
+ * Columns of the victim's rows that are theirs alone but are numbers, too short to find by
+ * substring the way a marker is (`100000` sits inside the id `1100000`). Each is matched only
+ * as the value of one of `carriedBy` in a reply or push. The crash point is the one a round's reply
+ * carries (`crash_at`): the stake is the table minimum anybody bets, and the payout and
+ * multiplier reach a reply only on a cash-out that wins, which changes the row.
+ */
+const KEYED_SECRETS = [
+  { table: 'mica_casino_rounds', column: 'crash_point', carriedBy: ['crash_at', 'crash_point'] }
+];
 const ID_FIELD = /(^id$|Id$|_id$)/;
 const ID_LIST = /(^ids$|Ids$|_ids$)/;
 
@@ -928,11 +949,33 @@ export const runAccessMatrix = async (shape, { check, step }) => {
         call(who, 'reports', 'create', { targetTable: 'mica_blabber', targetId, category: 'spam' })
       );
     },
+    /*
+     * A crash round, with its draw pinned so it cannot bust before the control cashes it out
+     * (MICA-490). Drawn live, a round busts at the start with probability the house edge, and
+     * then 144 ms in; a control handled after that is answered `busted`, which reads as the
+     * refusal proving nothing. The pinned draw takes the point to its cap, 1000.00×, which busts
+     * about 99.7 s in: further off than a whole matrix run takes. Pinned for this one start and
+     * restored at once, so no other round is drawn from it. A start answered `busted` anyway
+     * means the pin did not reach the draw, and fails here rather than at the control.
+     */
     mica_casino_rounds: async (who) => {
       const stake = (await call(who, 'casino', 'config'))?.crash?.bet_min ?? 100;
-      return newRowIn('mica_casino_rounds', who, () =>
-        call(who, 'casino', 'crashStart', { stake })
-      );
+      const pin = shape.bundle().__setCrashDrawForTests;
+      if (typeof pin !== 'function') {
+        throw new Error('the harness bundle does not export __setCrashDrawForTests');
+      }
+      pin(() => (who === 'victim' ? CRASH_DRAW_AT_CAP : CRASH_DRAW_BELOW_CAP));
+      try {
+        return await newRowIn('mica_casino_rounds', who, async () => {
+          const reply = await call(who, 'casino', 'crashStart', { stake });
+          if (reply?.busted !== undefined || !(reply?.round_id > 0)) {
+            throw new Error(`a pinned crash round did not start live: ${JSON.stringify(reply)}`);
+          }
+          return reply;
+        });
+      } finally {
+        pin();
+      }
     },
     mica_spark: async (who) => {
       const [existing] = await shape.rows(
@@ -1231,9 +1274,25 @@ export const runAccessMatrix = async (shape, { check, step }) => {
         if (String(v).length >= 5) out.push({ label: `${table}.${column}`, value: String(v) });
       }
     }
+    for (const { table, column, carriedBy } of KEYED_SECRETS) {
+      if (c.spec.discloses?.includes(column)) continue;
+      const held = await shape.rows(
+        `SELECT DISTINCT \`${column}\` AS v FROM \`${table}\` WHERE citizenid = ? AND \`${column}\` IS NOT NULL`,
+        [cid('victim')]
+      );
+      for (const { v } of held) {
+        out.push({
+          label: `${table}.${column}`,
+          value: String(v),
+          keyed: new RegExp(`"(?:${carriedBy.join('|')})":"?${String(v)}(?![0-9])`)
+        });
+      }
+    }
     return out;
   };
-  const leakIn = (json, secrets) => secrets.find((secret) => json.includes(secret.value))?.label;
+  const leakIn = (json, secrets) =>
+    secrets.find((secret) => (secret.keyed ? secret.keyed.test(json) : json.includes(secret.value)))
+      ?.label;
   /** What the attacker was pushed, as the attacker's phone would see it, and what the victim was. */
   const pushedTo = (pushes, src) =>
     JSON.stringify(

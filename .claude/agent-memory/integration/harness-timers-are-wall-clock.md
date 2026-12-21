@@ -20,3 +20,13 @@ harness bundle, then `settle()`, before the matrix resets its id ranges.
 
 A new timer that writes rows will flake the matrix the same way. Look for one
 first when a matrix failure names a table the action never touches.
+
+**Second one, 2026-12-20 (MICA-490).** Hodlr's 30 s price snapshot
+(`HodlrMarket.ts`, `mica_hodlr_price_history`) landed mid-case and failed
+`notifications:clearNotifications.ids[0]` as "added a price row". It has no seam
+that stops the tick, so the fix went one level down: the runtime stand-in's
+`pauseIntervals()`/`resumeIntervals()` stop every interval the bundle started
+for the whole matrix flow (`runShape` wraps it), and throw if none was found.
+Timeouts keep running, since round timers and grace periods are what cases
+drive. A future ticker is covered with no edit; a new flow that diffs whole
+tables needs the same wrap.

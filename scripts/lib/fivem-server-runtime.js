@@ -55,8 +55,13 @@ export const createRuntime = ({ root, resourceName = 'mica', convars = {}, resou
   const published = new Map();
   /** src -> { name, identifiers } */
   const players = new Map();
-  /** Intervals, and timeouts with their delay, started while installed; `shutdown` clears both. */
-  const intervals = new Set();
+  /**
+   * Intervals, and timeouts with their delay, started while installed; `shutdown` clears both.
+   * An interval is keyed by the handle the bundle was given and holds what restarts it, so
+   * `pauseIntervals` can stop it and `resumeIntervals` start it again under the same handle.
+   */
+  const intervals = new Map();
+  let intervalsPaused = false;
   const timeouts = new Map();
   const convarValues = { ...convars };
   /** src -> the aces granted to that player. Nobody holds any until `grantAce`. */
@@ -177,12 +182,14 @@ export const createRuntime = ({ root, resourceName = 'mica', convars = {}, resou
       Object.assign(globalThis, globals);
       globalThis.setInterval = (fn, ms, ...rest) => {
         const handle = realSetInterval(fn, ms, ...rest);
-        intervals.add(handle);
+        if (intervalsPaused) realClearInterval(handle);
+        intervals.set(handle, { fn, ms, rest, real: intervalsPaused ? null : handle });
         return handle;
       };
       globalThis.clearInterval = (handle) => {
+        const held = intervals.get(handle);
         intervals.delete(handle);
-        realClearInterval(handle);
+        realClearInterval(held?.real ?? handle);
       };
       globalThis.setTimeout = (fn, ms, ...rest) => {
         const handle = realSetTimeout(
@@ -207,9 +214,10 @@ export const createRuntime = ({ root, resourceName = 'mica', convars = {}, resou
      * tickers and grace periods — so the process can exit, and put the real timers back.
      */
     shutdown() {
-      for (const handle of intervals) realClearInterval(handle);
+      for (const { real } of intervals.values()) if (real !== null) realClearInterval(real);
       for (const handle of timeouts.keys()) realClearTimeout(handle);
       intervals.clear();
+      intervalsPaused = false;
       timeouts.clear();
       globalThis.setInterval = realSetInterval;
       globalThis.clearInterval = realClearInterval;
@@ -223,6 +231,33 @@ export const createRuntime = ({ root, resourceName = 'mica', convars = {}, resou
      * is in flight at that instant. Long ones — a grace period, a handler deadline — are
      * waits, not work.
      */
+    /**
+     * Stop every interval the bundle started — its tickers and sweeps, which run on the wall
+     * clock here as on a server — until `resumeIntervals`. One started meanwhile is held
+     * stopped too. For a stretch that diffs the database whole (the access matrix), so no
+     * tick lands between two snapshots (MICA-490: Hodlr's 30 s price snapshot, after
+     * Battery's tick, MICA-474). Timeouts are untouched: a handler's own grace periods and
+     * round timers are part of what the stretch drives. Answers how many it stopped.
+     */
+    pauseIntervals() {
+      if (intervalsPaused) throw new Error('pauseIntervals: the intervals are already paused');
+      intervalsPaused = true;
+      for (const held of intervals.values()) {
+        realClearInterval(held.real);
+        held.real = null;
+      }
+      return intervals.size;
+    },
+
+    /** Start again every interval `pauseIntervals` stopped, each on a fresh period. */
+    resumeIntervals() {
+      if (!intervalsPaused) throw new Error('resumeIntervals: the intervals are not paused');
+      intervalsPaused = false;
+      for (const held of intervals.values()) {
+        held.real = realSetInterval(held.fn, held.ms, ...held.rest);
+      }
+    },
+
     shortTimerPending: () => [...timeouts.values()].some((ms) => ms <= 100),
 
     setConvar(name, value) {
