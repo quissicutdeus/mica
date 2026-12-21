@@ -29,7 +29,8 @@ import {
   receiveUnmatched,
   removeProfile,
   swipe,
-  threads
+  threads,
+  applyModeration
 } from './store';
 
 type SvcPayload = { service?: string; action?: string; data?: unknown } | undefined;
@@ -151,5 +152,40 @@ describe('spark store', () => {
     await removeProfile();
     expect(get(profile)).toBeNull();
     expect(get(matches)).toEqual([]);
+  });
+});
+
+describe('spark moderation push (MICA-427)', () => {
+  beforeEach(() => {
+    registerNuiTransport((...args) => fetchNuiModule.fetchNui(...args));
+    vi.restoreAllMocks();
+    profile.set(mine);
+    matches.set([]);
+    threads.set([]);
+  });
+
+  it('drops a taken-down profile from the deck and reads the matches again', async () => {
+    const spy = serve({
+      'spark:deck': () => ({ rows: [card(3, MAYA), card(2, 32)], nextCursor: null }),
+      'spark:matches': () => []
+    });
+    await loadDeck();
+    await applyModeration({ service: 'spark', id: 3, action: 'hidden', parent_id: null });
+    expect(get(deck).map((c) => c.id)).toEqual([2]);
+    expect(callsTo(spy, 'spark:matches')).toHaveLength(1);
+  });
+
+  it('does nothing on a profile restore: the deck refills on its own', async () => {
+    const spy = serve({});
+    await applyModeration({ service: 'spark', id: 3, action: 'restored', parent_id: null });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('reads the inbox again for a DM either way, but not on a replayed restore', async () => {
+    const spy = serve({ 'dms:threads': () => [] });
+    await applyModeration({ service: 'dms', id: 5, action: 'hidden', parent_id: MAYA });
+    await applyModeration({ service: 'dms', id: 5, action: 'restored', parent_id: MAYA });
+    await applyModeration({ service: 'dms', id: 5, action: 'restored', parent_id: MAYA }, true);
+    expect(callsTo(spy, 'dms:threads')).toHaveLength(2);
   });
 });

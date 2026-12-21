@@ -8,6 +8,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { tick } from 'svelte';
   import {
     useMessages,
+    useAppEvents,
+    MODERATION_APP_EVENT,
     useContacts,
     useMedia,
     onAppForeground,
@@ -34,6 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     useLocale,
     type AppProps
   } from '@mica/sdk';
+  import { applyModeration } from './moderation';
   import type { Contact, MediaPreview } from '@mica/shared/types';
   import en from './locales/en.json';
   import de from './locales/de.json';
@@ -46,6 +49,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   const { conversationsStore, messageReactions, loadMessageReactions, toggleMessageReaction } =
     useMessages();
+  // A message taken down or restored (MICA-427): `moderation.ts` reads the inbox and the thread
+  // on screen again, which is what puts either change in place.
+  useAppEvents('messages').on(MODERATION_APP_EVENT, (event) => {
+    void applyModeration(event.payload, conversationsStore, event.replayed).catch(
+      (error: unknown) => {
+        console.warn('micaOS Messages: could not apply a moderation update', error);
+      }
+    );
+  });
   const conversationsLoaded = conversationsStore.loaded;
   const conversationsHasMore = conversationsStore.hasMore;
   const hasOlderMessages = conversationsStore.hasOlderMessages;

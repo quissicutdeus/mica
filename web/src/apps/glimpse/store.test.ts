@@ -25,7 +25,8 @@ import {
   loadMyAccounts,
   myAccounts,
   removeComment,
-  toggleLike
+  toggleLike,
+  applyModeration
 } from './store';
 
 /** `{ service, action, data }` on the generic route; anything else is a named route. */
@@ -167,5 +168,66 @@ describe('glimpse store', () => {
     await expect(removeComment(5, 300, 20)).rejects.toThrow();
 
     expect(get(engagement)[5]).toEqual({ comments: 3 });
+  });
+});
+
+describe('glimpse moderation push (MICA-427)', () => {
+  // Captured while the suite is collected: two tests above replace `feed.prepend` for good.
+  const realPrepend = feed.prepend;
+  const at = (id: number): GlimpsePost => ({ ...post, id, caption: `post ${id}` });
+  const ids = () => get(feed).map((p) => p.id);
+  const decision = (action: 'hidden' | 'restored', id = 6, service = 'glimpse') => ({
+    service,
+    id,
+    action,
+    parent_id: null
+  });
+
+  beforeEach(async () => {
+    registerNuiTransport((...args) => fetchNuiModule.fetchNui(...args));
+    vi.restoreAllMocks();
+    feed.prepend = realPrepend;
+    vi.spyOn(fetchNuiModule, 'fetchNui').mockResolvedValue({
+      rows: [at(7), at(6), at(5)],
+      nextCursor: null
+    });
+    await feed.load({});
+    vi.restoreAllMocks();
+  });
+
+  it('drops a taken-down post from the feed by id, reading nothing', async () => {
+    const spy = vi.spyOn(fetchNuiModule, 'fetchNui');
+    await applyModeration(decision('hidden'));
+    expect(ids()).toEqual([7, 5]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('reads a restored post by id and puts it back at its place in the feed', async () => {
+    await applyModeration(decision('hidden'));
+    const spy = vi.spyOn(fetchNuiModule, 'fetchNui').mockResolvedValue(at(6));
+    await applyModeration(decision('restored'));
+    expect(callsTo(spy, 'glimpse', 'view')).toEqual([{ id: 6 }]);
+    expect(ids()).toEqual([7, 6, 5]);
+  });
+
+  it('drops the post quietly when the read answers null or is refused', async () => {
+    vi.spyOn(fetchNuiModule, 'fetchNui').mockResolvedValue(null);
+    await applyModeration(decision('restored'));
+    expect(ids()).toEqual([7, 5]);
+
+    vi.spyOn(fetchNuiModule, 'fetchNui').mockRejectedValue(new Error('That post is gone.'));
+    await expect(applyModeration(decision('restored', 7))).resolves.toBeUndefined();
+    expect(ids()).toEqual([5]);
+  });
+
+  it('skips a replayed restore', async () => {
+    const spy = vi.spyOn(fetchNuiModule, 'fetchNui');
+    await applyModeration(decision('restored'), true);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("leaves a comment's decision to the open post", async () => {
+    await applyModeration(decision('hidden', 6, 'glimpse_comments'));
+    expect(ids()).toEqual([7, 6, 5]);
   });
 });

@@ -58,3 +58,4 @@ why.
 - [A `$derived` must read its deps before an early return](derived-must-read-deps-before-early-return.md)
 - [`.transition*` overrides `duration-*`](transition-utility-overrides-duration.md)
 - [No e2e spec compares pixels](screenshots-spec-is-not-a-visual-assertion.md)
+- [An assigned store method survives `restoreAllMocks`](assigned-store-method-survives-restore.md)

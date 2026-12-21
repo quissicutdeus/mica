@@ -100,6 +100,20 @@ export type {
   AddonHandlers,
   AddonErrorAnswer
 } from '@mica/shared/addonService';
+/**
+ * MICA-427: the push a moderation decision arrives as. A reported row taken down or put back
+ * is pushed to the app that owns it under `MODERATION_APP_EVENT`; `parseModerationEvent`
+ * narrows the payload or returns null, so an app drops a malformed one rather than applying
+ * half of it. Plain data and one pure function out of `@mica/shared/moderationEvents`, like
+ * the service helpers above, so it bundles into a sandboxed add-on unchanged.
+ */
+export {
+  MODERATION_APP_EVENT,
+  MODERATION_ACTIONS,
+  parseModerationEvent
+} from '@mica/shared/moderationEvents';
+/** @public */
+export type { ModerationAction, ModerationEventPayload } from '@mica/shared/moderationEvents';
 export * from './types';
 export * from './version';
 export { registerMessages, t, plural, availableLocales, FALLBACK_LOCALE } from './i18n';

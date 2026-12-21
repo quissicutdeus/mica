@@ -56,7 +56,50 @@ import { traceOf } from '../lib/sqlErrors';
 export const directMessages = defineService<DirectMessage, typeof dmsContract>({
   contract: dmsContract,
   id: 'dms',
-  reportable: { label: 'Direct message', previewColumn: 'body' },
+  reportable: {
+    label: 'Direct message',
+    previewColumn: 'body',
+    /**
+     * The two ends' owners, each told under the peer they see the thread as (MICA-427) — the
+     * `peer_account_id` their own `get` sends — in the app both accounts live in. Neither side
+     * learns anything it did not hold: the peer is the account already in their thread.
+     *
+     * An erased end is nobody's (MICA-429): its `citizenid` is the purged owner's, and ESX
+     * reissues a deleted citizenid to the next character made, who must not be told about a
+     * stranger's thread. So each end joins only while its account is not erased, and the other
+     * end is still told.
+     */
+    audience: async (id) => {
+      const dm = await Database.single<{
+        from_account: unknown;
+        to_account: unknown;
+        from_owner: unknown;
+        to_owner: unknown;
+        app: unknown;
+      } | null>(
+        `SELECT d.\`from_account\`, d.\`to_account\`, f.\`citizenid\` AS \`from_owner\`,
+                t.\`citizenid\` AS \`to_owner\`, COALESCE(f.\`app\`, t.\`app\`) AS \`app\`
+           FROM \`mica_blabber_dms\` d
+           LEFT JOIN \`mica_accounts\` f
+             ON f.\`id\` = d.\`from_account\` AND f.\`status\` <> 'erased'
+           LEFT JOIN \`mica_accounts\` t
+             ON t.\`id\` = d.\`to_account\` AND t.\`status\` <> 'erased'
+          WHERE d.\`id\` = ?`,
+        [id]
+      );
+      if (!dm || typeof dm.app !== 'string' || !dm.app) return null;
+      const ends = [
+        { owner: dm.from_owner, peer: Number(dm.to_account) },
+        { owner: dm.to_owner, peer: Number(dm.from_account) }
+      ];
+      return {
+        app: dm.app,
+        recipients: ends
+          .filter((end) => typeof end.owner === 'string' && end.owner !== '')
+          .map((end) => ({ citizenid: end.owner as string, parent_id: end.peer }))
+      };
+    }
+  },
   /**
    * A DM takes a reaction from one of its two ends, while it is up, and not across a block in
    * either direction — the same rule `send` holds a new message to, since a reaction is also

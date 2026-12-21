@@ -24,7 +24,8 @@ import {
   olderCursor,
   receiveMessage,
   receiveRemoval,
-  sendMessage
+  sendMessage,
+  applyModeration
 } from './store';
 
 type SvcPayload = { service?: string; action?: string; data?: unknown } | undefined;
@@ -159,5 +160,56 @@ describe('darkchat store', () => {
     receiveRemoval({ channel_id: 7 });
     expect(get(channels)).toEqual([]);
     expect(get(messages)[7]).toBeUndefined();
+  });
+});
+
+describe('darkchat moderation push (MICA-427)', () => {
+  const decision = (action: 'hidden' | 'restored', id: number, parent: number | null = 7) => ({
+    service: 'darkchat_messages',
+    id,
+    action,
+    parent_id: parent
+  });
+
+  beforeEach(() => {
+    registerNuiTransport((...args) => fetchNuiModule.fetchNui(...args));
+    vi.restoreAllMocks();
+    messages.set({});
+    olderCursor.set({});
+  });
+
+  it('drops a taken-down message from its channel by id, reading nothing', async () => {
+    const spy = vi.spyOn(fetchNuiModule, 'fetchNui');
+    messages.set({ 7: [message(1), message(2), message(3)] });
+    await applyModeration(decision('hidden', 2));
+    expect(ids()).toEqual([1, 3]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('finds the message in every held channel when the push names none', async () => {
+    messages.set({ 7: [message(1)], 8: [message(2, { channel_id: 8 })] });
+    await applyModeration(decision('hidden', 2, null));
+    expect(get(messages)[8]).toEqual([]);
+    expect(ids()).toEqual([1]);
+  });
+
+  it('reads the newest page of a held channel again on a restore', async () => {
+    messages.set({ 7: [message(1), message(3)] });
+    vi.spyOn(fetchNuiModule, 'fetchNui').mockResolvedValue({
+      rows: [message(3), message(2), message(1)],
+      nextCursor: null
+    });
+    await applyModeration(decision('restored', 2));
+    expect(ids()).toEqual([1, 2, 3]);
+  });
+
+  it('leaves a channel that is not held, a replayed restore, and another service alone', async () => {
+    const spy = vi.spyOn(fetchNuiModule, 'fetchNui');
+    await applyModeration(decision('restored', 2));
+    messages.set({ 7: [message(1)] });
+    await applyModeration(decision('restored', 2), true);
+    await applyModeration({ ...decision('hidden', 1), service: 'darkchat' });
+    expect(spy).not.toHaveBeenCalled();
+    expect(ids()).toEqual([1]);
   });
 });

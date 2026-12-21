@@ -20,6 +20,7 @@ export default defineApp({
   description: 'Send text messages and share content with contacts',
   permissions: [
     'account',
+    'app-events',
     'contacts',
     'location',
     'media',

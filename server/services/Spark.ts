@@ -149,7 +149,14 @@ export const spark = defineService<ProfileRow, typeof sparkContract>({
   contract: sparkContract,
   id: SPARK_APP,
   app: SPARK_APP,
-  reportable: { label: 'Dating profile', previewColumn: 'bio' },
+  reportable: {
+    label: 'Dating profile',
+    previewColumn: 'bio'
+    // No `audience`: owner-read, so a moderation push reaches the owner alone (MICA-427). A
+    // profile is on other players' decks too, but telling everyone online that profile #N was
+    // taken down would reach players it blocked and players who never opened Spark; an open
+    // deck drops it on its next refill.
+  },
   access: { read: 'owner', write: 'owner' },
   statuses: ['active', 'deleted', 'moderated'],
   schema: {

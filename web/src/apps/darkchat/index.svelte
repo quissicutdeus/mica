@@ -14,6 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     registerMessages,
     useAppAction,
     useAppEvents,
+    MODERATION_APP_EVENT,
     useAppLevels,
     useLocale,
     type AppProps
@@ -29,7 +30,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     loadMessages,
     messages,
     receiveMessage,
-    receiveRemoval
+    receiveRemoval,
+    applyModeration
   } from './store';
   import ChannelForm from './components/ChannelForm.svelte';
   import ChannelInfo from './components/ChannelInfo.svelte';
@@ -89,6 +91,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   events.on('message', (event) => receiveMessage(event.payload));
   // Removed by the owner: the channel goes, and the effect below takes an open one with it.
   events.on('removed', (event) => receiveRemoval(event.payload));
+  // A takedown or a restore of a message (MICA-427). The store applies it to whatever is held.
+  events.on(MODERATION_APP_EVENT, (event) => {
+    void applyModeration(event.payload, event.replayed).catch((error: unknown) => {
+      console.warn('micaOS Dark Chat: could not apply a moderation update', error);
+    });
+  });
 
   /** Removed, or left from another phone: an open channel that is gone drops back to the list. */
   $effect(() => {

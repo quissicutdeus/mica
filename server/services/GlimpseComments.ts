@@ -34,7 +34,8 @@ export const glimpseComments = defineService<GlimpseComment, typeof glimpseComme
   id: 'glimpse_comments',
   app: GLIMPSE_APP,
   table: 'mica_glimpse_comments',
-  reportable: { label: 'Comment', previewColumn: 'body' },
+  // A comment is shown under its post; a moderation push names it (MICA-427).
+  reportable: { label: 'Comment', previewColumn: 'body', parentColumn: 'post_id' },
   access: { read: 'public', write: 'owner' },
   paging: { pageSize: 30, maxPageSize: 60 },
   statuses: ['active', 'deleted', 'moderated'],

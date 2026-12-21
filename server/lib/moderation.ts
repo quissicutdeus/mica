@@ -16,6 +16,7 @@ import {
 import type { ReportCategory } from '@mica/shared/types';
 import { ERASED } from './statuses';
 import { eraseDependentsOf } from './sweep/dependents';
+import type { ModerationAction } from '@mica/shared/moderationEvents';
 
 /**
  * Hiding someone else's content, and the allowlist that makes it safe.
@@ -42,6 +43,57 @@ export interface ReportableDefinition {
    * it as the room knew them. Null when there is nothing to say.
    */
   reporterLabel?: (targetId: number, citizenid: string) => Promise<string | null>;
+  /**
+   * The column naming the group a row is shown in, when the service's own access does not
+   * already say it (MICA-427): a comment's `post_id`. A `members` service needs none — its
+   * `membership.localKey` is the group. Sent as `parent_id` with a moderation push so the app
+   * finds the one view to update. Must exist on the table.
+   */
+  parentColumn?: string;
+  /**
+   * Who a moderation push about one row goes to, and in which app, when the service's access
+   * cannot say it (MICA-427). Left off, it is derived from the declaration: `public` reaches
+   * every online player, `owner` the row's owner, `members` the live members of its group, all
+   * in the service's `app` (or its id). Declared where that is wrong — an account or a DM whose
+   * app is a row value, a profile that is owner-read but shown on everyone's deck.
+   *
+   * Asked after the moderation write has committed, never before; a throw or a null sends
+   * nothing and leaves the decision standing.
+   */
+  audience?: (id: number, action: ModerationAction) => Promise<ModerationAudience | null>;
+}
+
+/** One player a moderation push goes to, and the group they see the row in. */
+export interface ModerationRecipient {
+  citizenid: string;
+  parent_id: number | null;
+}
+
+/**
+ * Where a moderation push about one row goes (MICA-427): the app it is for, and either every
+ * online player — a public feed, which anybody may have open — or the listed players, each
+ * with the `parent_id` they see the row under. Never a row: the push names an id and the app
+ * refetches through its own read, which re-checks visibility for whoever asks.
+ */
+export type ModerationAudience =
+  | { app: string; recipients: 'online'; parent_id: number | null }
+  | { app: string; recipients: readonly ModerationRecipient[] };
+
+/**
+ * What `defineService` knows about the declaring service that the reportable definition does
+ * not repeat: its id (the push's `service`), its app, its read axis and its membership.
+ */
+export interface ReportableService {
+  service: string;
+  app: string;
+  read: 'owner' | 'public' | 'members';
+  membership: {
+    table: string;
+    foreignKey: string;
+    localKey: string;
+    citizenColumn: string;
+    liveWhileNull: string | null;
+  } | null;
 }
 
 /**
@@ -64,6 +116,9 @@ export interface ReportableDefinition {
  */
 const reportable = new Map<string, ReportableDefinition>();
 
+/** The declaring service of each reportable table, for `moderationAudience`. */
+const reportableServices = new Map<string, ReportableService>();
+
 /**
  * Declare a table reportable. Called from `defineService`; not something to call by hand.
  *
@@ -71,8 +126,73 @@ const reportable = new Map<string, ReportableDefinition>();
  * `server/services/index.ts` before any report can be handled — so the map is complete
  * long before `ServiceEndpoint` dispatches anything at it.
  */
-export const registerReportable = (table: string, definition: ReportableDefinition): void => {
+export const registerReportable = (
+  table: string,
+  definition: ReportableDefinition,
+  service?: ReportableService
+): void => {
   reportable.set(table, definition);
+  if (service) reportableServices.set(table, service);
+  else reportableServices.delete(table);
+};
+
+const positiveId = (value: unknown): number | null => {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+/**
+ * Who should be told that a row of `table` was taken down or put back, or null for nobody
+ * (MICA-427). The service's own `audience` if it declared one, else derived from its access.
+ *
+ * Reads only: a takedown has already committed by the time anything asks, and the caller
+ * catches whatever this throws. Every identifier interpolated here was validated when the
+ * service was declared (`defineService` checks `parentColumn` and `membership`), and `table`
+ * comes from the allowlist, never from a payload; the id is bound.
+ */
+export const moderationAudience = async (
+  table: ReportableTable,
+  id: number,
+  action: ModerationAction
+): Promise<(ModerationAudience & { service: string }) | null> => {
+  const definition = reportable.get(table);
+  const declared = reportableServices.get(table);
+  if (!definition || !declared) return null;
+
+  if (definition.audience) {
+    const audience = await definition.audience(id, action);
+    return audience ? { ...audience, service: declared.service } : null;
+  }
+
+  const { service, app, read, membership } = declared;
+  const groupColumn =
+    read === 'members' && membership ? membership.localKey : (definition.parentColumn ?? null);
+  const group = groupColumn ? `, \`${groupColumn}\` AS \`parent\`` : '';
+  const row = await Database.single<{ citizenid: unknown; parent?: unknown } | null>(
+    `SELECT \`citizenid\`${group} FROM \`${table}\` WHERE \`id\` = ?`,
+    [id]
+  );
+  if (!row) return null;
+  const parent = groupColumn ? positiveId(row.parent) : null;
+
+  if (read === 'public') return { service, app, recipients: 'online', parent_id: parent };
+  if (read === 'owner') {
+    return typeof row.citizenid === 'string' && row.citizenid
+      ? { service, app, recipients: [{ citizenid: row.citizenid, parent_id: parent }] }
+      : null;
+  }
+  if (!membership || parent === null) return null;
+  const live = membership.liveWhileNull ? ` AND \`${membership.liveWhileNull}\` IS NULL` : '';
+  const members = await Database.query<{ citizenid: unknown }[]>(
+    `SELECT DISTINCT \`${membership.citizenColumn}\` AS \`citizenid\` FROM \`${membership.table}\`
+      WHERE \`${membership.foreignKey}\` = ?${live}`,
+    [parent]
+  );
+  const recipients = (Array.isArray(members) ? members : [])
+    .map((member) => member.citizenid)
+    .filter((citizenid): citizenid is string => typeof citizenid === 'string' && citizenid !== '')
+    .map((citizenid) => ({ citizenid, parent_id: parent }));
+  return { service, app, recipients };
 };
 
 /** Test seam, and the reason `REPORTABLE` is a function rather than the map itself. */

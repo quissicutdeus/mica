@@ -11,7 +11,7 @@ import { IMAGE, ensureStrictSqlMode, openDatabase, step } from './lib/mariadb-ha
 import { errorLevelLine, unexpectedFailureLines } from './lib/log-gate.js';
 import { assertNoRecordedWarningFailures, recordedWarningFailures } from './lib/warning-gate.js';
 import { connectAsOxmysql, createOxmysql } from './lib/oxmysql-shim.js';
-import { runAccessMatrix } from './lib/access-matrix.js';
+import { PNG, runAccessMatrix } from './lib/access-matrix.js';
 
 /**
  * The real net-event handlers, for several players at once, against a real database (MICA-304).
@@ -100,6 +100,7 @@ const FLOW_CHECKS = {
   qbMail: { standalone: 10, qb: 10 },
   devices: { standalone: 27, qb: 33 },
   reports: { standalone: 14, qb: 14 },
+  moderationPush: { standalone: 12, qb: 12 },
   privacy: { standalone: 30, qb: 30 },
   leftThread: { standalone: 15, qb: 15 },
   inboxPaging: { standalone: 10, qb: 10 },
@@ -2666,6 +2667,300 @@ const runLeftThread = async (shape, { A, B, D }) => {
   );
 };
 
+/* ------------------------------------------------------------------ moderation pushes */
+
+/** Staff, for the moderation flow: the one who takes content down and puts it back. */
+const MODERATOR = {
+  src: 41,
+  name: 'Moss Test',
+  license: 'license:' + 'f1'.repeat(20),
+  citizenid: 'CIT_F427',
+  phone: '5550041',
+  bank: 0,
+  job: 'unemployed'
+};
+/** Connected, in nothing the flow moderates: whoever a push must not reach. */
+const STRANGER = {
+  src: 42,
+  name: 'Gale Test',
+  license: 'license:' + 'f2'.repeat(20),
+  citizenid: 'CIT_G427',
+  phone: '5550042',
+  bank: 0,
+  job: 'unemployed'
+};
+
+/** A player whose data is erased mid-flow, so one end of a DM is an erased account. */
+const IVY = {
+  src: 43,
+  name: 'Ivy Test',
+  license: 'license:' + 'f3'.repeat(20),
+  citizenid: 'CIT_I427',
+  phone: '5550043',
+  bank: 0,
+  job: 'unemployed'
+};
+/** A new character under Ivy's citizenid and license, as ESX reissues a deleted one. */
+const IVY_AGAIN = { ...IVY, src: 44, name: 'Ione Test', phone: '5550044' };
+
+/**
+ * A takedown and a restore tell exactly the players who can see the row (MICA-427), through
+ * the shipped `reports:resolve` and `reports:reopen` against MariaDB: the audience query
+ * (`moderationAudience`, and the DM's own) runs on the oxmysql stand-in, never a stub.
+ *
+ * Three rows, each written and reported through the shipped handlers. A group text in a thread
+ * 1 made with 2 and 4, and a Dark Chat message in a channel 1 made and 2 and 4 joined, where 4
+ * has left both: the push goes to the live members, 1 and 2, under the thread or the channel,
+ * and never to 4, who left, or the stranger, who was never in it. A Blabber DM from 1 to 2: each
+ * end is told under its own peer's account, and 4, who holds a Blabber account too, and the
+ * stranger are told nothing. Each check reads the row's status straight from the table beside
+ * every `moderation` push anybody was sent, so a push for a write that did not land, or one to
+ * an extra player, both fail. Each takedown is then reopened, to the same audience.
+ */
+const runModerationPush = async (shape, live) => {
+  const { kind } = shape;
+  const { A, B, D } = live;
+  const M = MODERATOR.src;
+  const S = STRANGER.src;
+  const call = (src, service, action, data) => {
+    shape.bundle().__resetRateLimits();
+    return shape.call(src, service, action, data);
+  };
+
+  /**
+   * A person beyond `PEOPLE`, with a qb `players` row where the shape has one: replaced, so a
+   * new character under a reissued citizenid carries its own name.
+   */
+  const connectExtra = async (person) => {
+    if (kind === 'qb') {
+      await shape.rows('REPLACE INTO players (citizenid, charinfo) VALUES (?, ?)', [
+        person.citizenid,
+        JSON.stringify({
+          firstname: person.name.split(' ')[0],
+          lastname: 'Test',
+          phone: person.phone
+        })
+      ]);
+    }
+    await shape.connect(person.src, person);
+  };
+
+  step(`${kind}: a moderator and a stranger connect`);
+  for (const person of [MODERATOR, STRANGER]) await connectExtra(person);
+  shape.runtime.grantAce(M, 'mica.admin');
+
+  step(`${kind}: 1 texts a group thread with 2 and 4, and 4 leaves it`);
+  const others = [await shape.numberOf(PEOPLE[2]), await shape.numberOf(PEOPLE[4])];
+  const thread = await call(A, 'conversations', 'create', { participants: others });
+  const text = await call(A, 'messages', 'send', {
+    conversation_id: thread?.id,
+    message: 'moderate me'
+  });
+  await call(D, 'conversations', 'delete', { id: thread?.id });
+
+  step(`${kind}: 1 opens a Dark Chat channel, 2 and 4 join, 4 leaves, and 1 posts`);
+  const channel = await call(A, 'darkchat', 'create', { name: `mod ${kind}`, alias: 'one' });
+  for (const [src, alias] of [
+    [B, 'two'],
+    [D, 'four']
+  ]) {
+    await call(src, 'darkchat', 'join', { code: channel?.code, alias });
+  }
+  await call(D, 'darkchat', 'leave', { channel_id: channel?.channel?.id });
+  const post = await call(A, 'darkchat_messages', 'send', {
+    channel_id: channel?.channel?.id,
+    body: 'moderate me too'
+  });
+
+  step(`${kind}: 1 DMs 2 on Blabber`);
+  const blabberOf = async (src) =>
+    (await call(src, 'accounts', 'mine', { app: 'blabber' }))?.rows?.[0]?.id;
+  const [a, b, d] = [await blabberOf(A), await blabberOf(B), await blabberOf(D)];
+  const dm = await call(A, 'dms', 'send', {
+    app: 'blabber',
+    account_id: a,
+    peer_account_id: b,
+    body: 'moderate this DM'
+  });
+
+  step(`${kind}: 1 and 2 save Spark profiles`);
+  const sparkOf = async (src, name) => {
+    const photo = await call(src, 'media', 'create', { kind: 'photo', data: PNG });
+    return call(src, 'spark', 'save', {
+      display_name: name,
+      age: 30,
+      bio: `moderate ${name}`,
+      photos: [{ photo_id: photo?.id }]
+    });
+  };
+  const profile = await sparkOf(A, 'One');
+  // 2's own, so 2 has a deck to have seen 1's on, and may report it.
+  const reporterProfile = await sparkOf(B, 'Two');
+
+  /*
+   * An end erased under a citizenid that comes back (MICA-429). Ivy claims a Blabber account, 2
+   * DMs her, she reports it (a pending report outlives her delete), then deletes her data, which
+   * erases her account. She drops, and a new character with her citizenid connects, as ESX
+   * reissues a deleted one. The DM is 2's row and stays up: taking it down tells 2, under Ivy's
+   * erased account, and never the newcomer.
+   */
+  step(`${kind}: 2 DMs Ivy; she reports it, deletes her data, and a new character takes her id`);
+  await connectExtra(IVY);
+  const ivy = (await call(IVY.src, 'accounts', 'create', { app: 'blabber', handle: `ivy_${kind}` }))
+    ?.id;
+  const toErased = await call(B, 'dms', 'send', {
+    app: 'blabber',
+    account_id: b,
+    peer_account_id: ivy,
+    body: 'to somebody about to go'
+  });
+  const erasedReport = (
+    await call(IVY.src, 'reports', 'create', {
+      targetTable: 'mica_blabber_dms',
+      targetId: toErased?.id,
+      category: 'spam'
+    })
+  )?.id;
+  const purge = await call(IVY.src, 'privacy', 'delete', { confirm: 'DELETE' });
+  await shape.disconnect(IVY.src);
+  await connectExtra(IVY_AGAIN);
+  const one = async (sql, params) => Object.values((await shape.rows(sql, params))[0] ?? {})[0];
+  check(
+    `${kind}: Ivy's account is erased, her report pending, and her citizenid is on a new character`,
+    [
+      purge?.complete,
+      await one('SELECT `status` FROM `mica_accounts` WHERE `id` = ?', [ivy]),
+      await one('SELECT `resolution` FROM `mica_reports` WHERE `id` = ?', [erasedReport]),
+      shape.citizenOf(IVY_AGAIN) === shape.citizenOf(IVY)
+    ],
+    [true, 'erased', 'pending', true]
+  );
+
+  const left = async (table, key, id, person) =>
+    (
+      await shape.rows(
+        `SELECT \`left_at\` IS NOT NULL AS gone FROM \`${table}\` WHERE \`${key}\` = ? AND \`citizenid\` = ?`,
+        [id, shape.citizenOf(person)]
+      )
+    ).map((r) => Number(r.gone));
+  const made = [thread?.id, text?.id, channel?.channel?.id, post?.id, dm?.id, a, b, d];
+  made.push(profile?.id, reporterProfile?.id, ivy, toErased?.id);
+  check(
+    `${kind}: a text, a Dark Chat post, two DMs and two Spark profiles exist; 4 has left the thread and the channel; 4 has a Blabber account`,
+    [
+      made.map((x) => typeof x),
+      await left('mica_messages_participants', 'conversation_id', thread?.id, PEOPLE[4]),
+      await left('mica_darkchat_members', 'channel_id', channel?.channel?.id, PEOPLE[4])
+    ],
+    [Array(12).fill('number'), [1], [1]]
+  );
+
+  const reportOf = async (table, id) =>
+    (await call(B, 'reports', 'create', { targetTable: table, targetId: id, category: 'spam' }))
+      ?.id;
+  const statusOf = async (table, id) =>
+    (await shape.rows(`SELECT \`status\` FROM \`${table}\` WHERE \`id\` = ?`, [id]))[0]?.status;
+  /** Every `moderation` push anybody was sent while `work` ran, by target. */
+  const moderated = async (table, id, work) => {
+    const mark = shape.runtime.sent.length;
+    const reply = await work();
+    await shape.settle();
+    const pushes = shape.runtime
+      .since(mark, (m) => m.event === APP_EVENT && m.args[0]?.event === 'moderation')
+      .map((m) => [m.target, m.args[0].app, m.args[0].payload])
+      .sort((x, y) => x[0] - y[0]);
+    return { ok: reply?.ok === true, status: await statusOf(table, id), pushes };
+  };
+  /** The pushes a case expects: one per player it names, under the parent that player sees. */
+  const told = (c, action) =>
+    c.told
+      .map(([src, parent]) => [
+        src,
+        c.app,
+        { service: c.service, id: c.id, action, parent_id: parent }
+      ])
+      .sort((x, y) => x[0] - y[0]);
+
+  const cases = [
+    {
+      what: "1's group text",
+      table: 'mica_messages',
+      id: text?.id,
+      app: 'messages',
+      service: 'messages',
+      told: [
+        [A, thread?.id],
+        [B, thread?.id]
+      ],
+      who: '1 and 2 are told, 4 (who left) and the stranger are not'
+    },
+    {
+      what: "1's Dark Chat post",
+      table: 'mica_darkchat_messages',
+      id: post?.id,
+      app: 'darkchat',
+      service: 'darkchat_messages',
+      told: [
+        [A, channel?.channel?.id],
+        [B, channel?.channel?.id]
+      ],
+      who: '1 and 2 are told, 4 (who left) and the stranger are not'
+    },
+    {
+      what: "1's DM to 2",
+      table: 'mica_blabber_dms',
+      id: dm?.id,
+      app: 'blabber',
+      service: 'dms',
+      told: [
+        [A, b],
+        [B, a]
+      ],
+      who: 'each end is told under its peer, 4 and the stranger are not'
+    },
+    {
+      what: "1's Spark profile",
+      table: 'mica_spark',
+      id: profile?.id,
+      app: 'spark',
+      service: 'spark',
+      told: [[A, null]],
+      who: 'only 1, its owner, is told: not 2, on whose deck it was, nor the stranger'
+    },
+    {
+      what: "2's DM to Ivy's erased account",
+      table: 'mica_blabber_dms',
+      id: toErased?.id,
+      app: 'blabber',
+      service: 'dms',
+      report: erasedReport,
+      told: [[B, ivy]],
+      who: "only 2 is told: not the new character holding the erased end's citizenid"
+    }
+  ];
+  for (const c of cases) {
+    const report = c.report ?? (await reportOf(c.table, c.id));
+    if (!(report > 0)) throw new Error(`nobody could report ${c.what}: ${report}`);
+
+    step(`${kind}: the moderator takes down ${c.what}, then reopens the report`);
+    check(
+      `${kind}: ${c.what} taken down — ${c.who}`,
+      await moderated(c.table, c.id, () =>
+        call(M, 'reports', 'resolve', { id: report, action: 'moderate' })
+      ),
+      { ok: true, status: 'moderated', pushes: told(c, 'hidden') }
+    );
+    check(
+      `${kind}: ${c.what} restored — told to the same players, and nobody else`,
+      await moderated(c.table, c.id, () => call(M, 'reports', 'reopen', { id: report })),
+      { ok: true, status: 'active', pushes: told(c, 'restored') }
+    );
+  }
+
+  step(`${kind}: the moderator, the stranger and Ivy's successor disconnect`);
+  for (const src of [M, S, IVY_AGAIN.src]) await shape.disconnect(src);
+};
+
 /* ------------------------------------------------------------------ inbox paging */
 
 /** Epoch seconds of a UTC `YYYY-MM-DDTHH:MM:SS`. */
@@ -3213,6 +3508,7 @@ const runShape = async (db, kind) => {
     await flow(shape, 'qbMail', () => runQbMail(shape, live));
     await flow(shape, 'devices', () => runDevices(shape, live));
     await flow(shape, 'reports', () => runReports(shape, live));
+    await flow(shape, 'moderationPush', () => runModerationPush(shape, live));
     await flow(shape, 'privacy', () => runPrivacy(shape, live));
     await flow(shape, 'leftThread', () => runLeftThread(shape, live));
     await flow(shape, 'inboxPaging', () => runInboxPaging(shape, live));

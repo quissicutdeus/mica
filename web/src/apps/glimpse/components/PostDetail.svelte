@@ -14,8 +14,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     ReportDialog,
     Skeleton,
     useAppAction,
+    useAppEvents,
     useLocale,
-    initialsOf
+    initialsOf,
+    MODERATION_APP_EVENT,
+    parseModerationEvent
   } from '@mica/sdk';
   import type { GlimpseComment, GlimpsePost } from '@mica/shared/types';
   import {
@@ -128,6 +131,28 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     cursor = null;
     void refresh();
     void loadPage(null);
+  });
+
+  /**
+   * A moderation decision about what this screen shows (MICA-427). A comment on this post that
+   * was taken down leaves the list by id. One restored means reading the newest page again:
+   * `glimpse_comments` has no read by id, and its sorted place may be anywhere in what is held.
+   * That drops any older pages loaded below it, and scrolling brings them back. The post itself,
+   * either way, is read again: `viewPost` answers null for one taken down, which is the screen's
+   * existing "gone" state.
+   */
+  useAppEvents('glimpse').on(MODERATION_APP_EVENT, (event) => {
+    const decision = parseModerationEvent(event.payload);
+    if (!decision || (event.replayed && decision.action === 'restored')) return;
+    if (decision.service === 'glimpse' && decision.id === postId) {
+      void refresh();
+    } else if (decision.service === 'glimpse_comments' && decision.parent_id === postId) {
+      if (decision.action === 'hidden') {
+        comments = comments.filter((comment) => comment.id !== decision.id);
+      } else {
+        void loadPage(null);
+      }
+    }
   });
 
   // An edit made from this screen: the post again, without dropping the comments under it.

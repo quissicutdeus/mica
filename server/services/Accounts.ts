@@ -170,7 +170,25 @@ export const accounts = defineService<Account, typeof accountsContract>({
    * Previewed by **handle**, not bio. The handle identifies the account and cannot be
    * edited away between the report and the review; a bio can be blanked in seconds.
    */
-  reportable: { label: 'Account', previewColumn: 'handle' },
+  reportable: {
+    label: 'Account',
+    previewColumn: 'handle',
+    /**
+     * A profile is public, but in the app the account belongs to, which is a column here
+     * rather than a declaration: several apps share this service (MICA-427). The app is the
+     * row's, written by the server at create; an id that is not an app id is refused by the
+     * channel itself.
+     */
+    audience: async (id) => {
+      const row = await Database.single<{ app: unknown } | null>(
+        'SELECT `app` FROM `mica_accounts` WHERE `id` = ?',
+        [id]
+      );
+      return row && typeof row.app === 'string' && row.app
+        ? { app: row.app, recipients: 'online', parent_id: null }
+        : null;
+    }
+  },
   access: { read: 'public', write: 'owner' },
   // Required for a public read, and the ceiling a handle search answers within.
   paging: { pageSize: 30, maxPageSize: 60 },

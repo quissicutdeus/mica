@@ -11,7 +11,15 @@ export default defineApp({
   tile: { bg: 'bg-amber-600' },
   icon: Icon,
   description: 'Buy and sell, no names attached.',
-  permissions: ['call', 'marketplace', 'media', 'messages', 'notifications', 'reports'],
+  permissions: [
+    'app-events',
+    'call',
+    'marketplace',
+    'media',
+    'messages',
+    'notifications',
+    'reports'
+  ],
   author: 'micaOS',
   core: true
 });

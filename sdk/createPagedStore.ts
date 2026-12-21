@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { writable, type Readable } from 'svelte/store';
+import { get, writable, type Readable } from 'svelte/store';
 import { fetchNui } from './nui/transport';
 import { registerCharacterStore } from './characterStores';
 import { inSandboxedFrame } from './createCrudStore';
@@ -53,7 +53,26 @@ export interface PagedStore<T> extends Readable<T[]> {
   replace(row: T): void;
   /** Drop a row, by id. */
   remove(id: number): void;
+  /**
+   * Put a row where the list's order says it goes (MICA-427): a restored post back between
+   * its neighbours, not at the head.
+   *
+   * `compare` is the order the server pages by, as a sort comparator. It defaults to `id DESC`,
+   * which is what almost every paged read walks; pass yours for one that is not (the inbox's
+   * recency). This store cannot work it out for itself, since the cursor is opaque to it.
+   *
+   * - A row whose id is already in the window replaces that row in place, never a second copy.
+   * - A row that sorts after the last loaded one, while the server has more, is not inserted:
+   *   it belongs to a page not loaded yet, and that page brings it. Inserting it would put it
+   *   in the window twice once the page arrives, or show it beside rows it does not follow.
+   * - With every page loaded, a row that sorts last goes at the end.
+   * - Before the first page has come back, nothing is inserted, because that page brings it.
+   */
+  insert(row: T, compare?: (a: T, b: T) => number): void;
 }
+
+/** `id DESC`, the order almost every paged read walks. */
+const byIdDesc = (a: { id: number }, b: { id: number }): number => b.id - a.id;
 
 /**
  * Where the next page starts, as the server said it.
@@ -247,7 +266,19 @@ function pagedStore<T extends { id: number }>(
       rows.update((current) =>
         current.map((existing) => (existing.id === row.id ? row : existing))
       ),
-    remove: (id: number) => rows.update((current) => current.filter((row) => row.id !== id))
+    remove: (id: number) => rows.update((current) => current.filter((row) => row.id !== id)),
+
+    insert: (row: T, compare: (a: T, b: T) => number = byIdDesc) => {
+      if (!get(loaded)) return;
+      rows.update((current) => {
+        if (current.some((r) => r.id === row.id)) {
+          return current.map((r) => (r.id === row.id ? row : r));
+        }
+        const at = current.findIndex((r) => compare(row, r) < 0);
+        if (at === -1) return get(hasMore) ? current : [...current, row];
+        return [...current.slice(0, at), row, ...current.slice(at)];
+      });
+    }
   };
 
   // Forgotten on a character load (`characterStores.ts`). The bump supersedes every request

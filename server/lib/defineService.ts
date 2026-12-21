@@ -1809,7 +1809,29 @@ export function defineService<T, C extends ServiceContract = ServiceContract>(
           `a column on '${resolved.table}'. The review queue reads it directly.`
       );
     }
-    registerReportable(resolved.table, definition.reportable);
+    const { parentColumn } = definition.reportable;
+    if (parentColumn !== undefined && !resolved.columns.includes(parentColumn)) {
+      throw new Error(
+        `defineService('${resolved.id}'): reportable parentColumn '${parentColumn}' is not ` +
+          `a column on '${resolved.table}'. A moderation push reads it directly.`
+      );
+    }
+    // Who a moderation push reaches is derived from this declaration (MICA-427), so the
+    // facts it needs travel with the registration rather than being looked up by name.
+    registerReportable(resolved.table, definition.reportable, {
+      service: resolved.id,
+      app: definition.app ?? resolved.id,
+      read: resolved.access.read,
+      membership: resolved.membership
+        ? {
+            table: resolved.membership.table,
+            foreignKey: resolved.membership.foreignKey,
+            localKey: resolved.membership.localKey,
+            citizenColumn: resolved.membership.citizenColumn,
+            liveWhileNull: resolved.membership.liveWhileNull
+          }
+        : null
+    });
   }
 
   const accessLockdown: ServiceOptions<C> = {

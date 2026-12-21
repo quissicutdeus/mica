@@ -50,7 +50,8 @@ import {
   trendingTags,
   loadTrendingTags,
   taggedBlabs,
-  loadTaggedBlabs
+  loadTaggedBlabs,
+  applyModeration
 } from './store';
 import * as fetchNuiModule from '../../nui/fetchNui';
 /**
@@ -701,5 +702,95 @@ describe('blabber service', () => {
       });
       expect(get(taggedBlabs)).toHaveLength(1);
     });
+  });
+});
+
+describe('blabber moderation push (MICA-427)', () => {
+  /**
+   * Captured while the suite is collected, before any `beforeEach` runs: the suite above
+   * replaces `feed.load` with a stub for good, and `insert` acts only on a feed a real load
+   * filled.
+   */
+  const realLoad = feed.load;
+  const blab = (id: number, extra: Partial<Blab> = {}): Blab => ({
+    id,
+    account_id: 7,
+    body: `blab ${id}`,
+    created_at: '2026-10-17T10:00:00Z',
+    updated_at: '2026-10-17T10:00:00Z',
+    ...extra
+  });
+  const ids = () => get(feed).map((b) => b.id);
+  const decision = (action: 'hidden' | 'restored', id: number, service = 'blabber') => ({
+    service,
+    id,
+    action,
+    parent_id: null
+  });
+  const viewing = (root: Blab | null) =>
+    vi.spyOn(fetchNuiModule, 'fetchNui').mockResolvedValue({ root, replies: [], nextCursor: null });
+
+  beforeEach(async () => {
+    registerNuiTransport((...args) => fetchNuiModule.fetchNui(...args));
+    vi.restoreAllMocks();
+    followStats.set({});
+    feed.load = realLoad;
+    vi.spyOn(fetchNuiModule, 'fetchNui').mockResolvedValue({
+      rows: [blab(903), blab(902), blab(901)],
+      nextCursor: null
+    });
+    await feed.load({});
+    vi.restoreAllMocks();
+  });
+
+  it('drops a taken-down Blab from the feed by id, reading nothing', async () => {
+    const spy = vi.spyOn(fetchNuiModule, 'fetchNui');
+    await applyModeration(decision('hidden', 902));
+    expect(ids()).toEqual([903, 901]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('reads a restored Blab through view and puts it back at its place in the feed', async () => {
+    await applyModeration(decision('hidden', 902));
+    const spy = viewing(blab(902));
+    await applyModeration(decision('restored', 902));
+    expect(spy.mock.calls.map(([name, payload]) => actionOf(name, payload))).toEqual([
+      'blabber:view'
+    ]);
+    expect(ids()).toEqual([903, 902, 901]);
+  });
+
+  it('keeps a restored reply out of the feed, and a Blab whose author I blocked', async () => {
+    await applyModeration(decision('hidden', 902));
+    viewing(blab(500));
+    await applyModeration(decision('restored', 902));
+    expect(ids()).toEqual([903, 901]);
+
+    vi.restoreAllMocks();
+    followStats.set({ 7: { blockedByMe: true } as FollowStats });
+    viewing(blab(902));
+    await applyModeration(decision('restored', 902));
+    expect(ids()).toEqual([903, 901]);
+  });
+
+  it('drops the Blab quietly when view comes back empty or is refused', async () => {
+    viewing(null);
+    await applyModeration(decision('restored', 902));
+    expect(ids()).toEqual([903, 901]);
+
+    vi.restoreAllMocks();
+    vi.spyOn(fetchNuiModule, 'fetchNui').mockRejectedValue(new Error('refused'));
+    await expect(applyModeration(decision('restored', 903))).resolves.toBeUndefined();
+    expect(ids()).toEqual([901]);
+  });
+
+  it('skips a replayed restore and reads the DM inbox for a DM', async () => {
+    const spy = vi.spyOn(fetchNuiModule, 'fetchNui').mockResolvedValue([]);
+    await applyModeration(decision('restored', 901), true);
+    expect(spy).not.toHaveBeenCalled();
+    await applyModeration(decision('hidden', 3, 'dms'));
+    expect(spy.mock.calls.map(([name, payload]) => actionOf(name, payload))).toEqual([
+      'dms:threads'
+    ]);
   });
 });

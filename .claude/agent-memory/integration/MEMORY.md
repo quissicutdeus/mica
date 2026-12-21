@@ -13,3 +13,4 @@ server traps these harnesses judge; read it too.
 - [The endpoint harness runs every server timer on the wall clock](harness-timers-are-wall-clock.md)
 - [Stand-in diagnostics printed to the console break captured-line checks](diagnostics-go-to-a-file-not-the-console.md)
 - [Breaking one predicate of a refusal can leave the matrix green](break-every-predicate-the-refusal-rests-on.md)
+- [A red-proof break in the shared tree runs under every lane, and pkill reaches theirs](shared-tree-breaks-hit-other-lanes.md)

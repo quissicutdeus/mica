@@ -3,9 +3,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Report } from '@mica/shared/types';
+import {
+  MODERATION_APP_EVENT,
+  type ModerationAction,
+  type ModerationEventPayload
+} from '@mica/shared/moderationEvents';
+import { mockMessages } from '../data';
 import { mockDarkchatMembers, mockDarkchatMessages, myDarkchatMember } from '../darkchat';
 import type { MockHandler } from '../registry';
-import { mockDms, mockOwnedAccountIds } from '../social';
+import { mockDms, mockGlimpseComments, mockOwnedAccountIds } from '../social';
 import { mockSparkProfiles } from '../spark';
 
 const mockReports: Report[] = [
@@ -160,6 +166,71 @@ const fileDmReport = (data: ReportInput) => {
   );
 };
 
+/**
+ * Where a reportable table's rows live in the phone, as the server's own declarations answer it
+ * (MICA-427): the app the push is routed to, and the service the payload names. Only the tables
+ * an app on this phone renders; a report against anything else resolves without a push.
+ */
+const MODERATED_ROWS: Record<string, { app: string; service: string }> = {
+  mica_blabber: { app: 'blabber', service: 'blabber' },
+  mica_blabber_dms: { app: 'blabber', service: 'dms' },
+  mica_glimpse: { app: 'glimpse', service: 'glimpse' },
+  mica_glimpse_comments: { app: 'glimpse', service: 'glimpse_comments' },
+  mica_darkchat_messages: { app: 'darkchat', service: 'darkchat_messages' },
+  mica_marketplace: { app: 'marketplace', service: 'marketplace' },
+  mica_messages: { app: 'messages', service: 'messages' },
+  mica_spark: { app: 'spark', service: 'spark' }
+};
+
+/**
+ * The group a row is read through, the way `parent_id` is defined in
+ * `shared/moderationEvents.ts`: a message's conversation, a Dark Chat message's channel, a
+ * comment's post, and for a DM the other account as this player sees it. Null for a row read on
+ * its own, and for one the mock data does not hold.
+ */
+const parentOf = (table: string, id: number): number | null => {
+  switch (table) {
+    case 'mica_messages': {
+      const found = Object.entries(mockMessages).find(([, rows]) => rows.some((m) => m.id === id));
+      return found ? Number(found[0]) : null;
+    }
+    case 'mica_darkchat_messages':
+      return mockDarkchatMessages.find((m) => m.id === id)?.channel_id ?? null;
+    case 'mica_glimpse_comments':
+      return mockGlimpseComments.find((c) => c.id === id)?.post_id ?? null;
+    case 'mica_blabber_dms': {
+      const dm = mockDms.find((m) => m.id === id);
+      if (!dm) return null;
+      return mockOwnedAccountIds.has(dm.to_account) ? dm.from_account : dm.to_account;
+    }
+    default:
+      return null;
+  }
+};
+
+/**
+ * The push a takedown or a restore sends to the phones that can see the row (MICA-427), down
+ * the real `appEvent` path so the app's own subscription is what an e2e exercises. The mock has
+ * one player, and it is always one who can see the row.
+ */
+const pushModeration = (report: Report, action: ModerationAction): void => {
+  const target = MODERATED_ROWS[report.target_table];
+  if (!target || typeof window === 'undefined') return;
+  const payload: ModerationEventPayload = {
+    service: target.service,
+    id: report.target_id,
+    action,
+    parent_id: parentOf(report.target_table, report.target_id)
+  };
+  window.postMessage(
+    {
+      action: 'appEvent',
+      data: { app: target.app, event: MODERATION_APP_EVENT, payload, at: Date.now() }
+    },
+    '*'
+  );
+};
+
 export const mocks: Record<string, MockHandler> = {
   // Reports & moderation. Stateful, like the photo and mail mocks: resolving has to
   // actually empty the queue, or the browser cannot show what happens next and the undo
@@ -192,12 +263,21 @@ export const mocks: Record<string, MockHandler> = {
   'reports:history': async () => mockReports.filter((r) => r.resolution !== 'pending'),
   'reports:resolve': async (data?: { id?: number; action?: string }) => {
     const report = mockReports.find((r) => r.id === data?.id);
-    if (report) report.resolution = data?.action === 'moderate' ? 'actioned' : 'dismissed';
+    if (report) {
+      report.resolution = data?.action === 'moderate' ? 'actioned' : 'dismissed';
+      // After the write, as the server does: the push never decides whether the write happened.
+      if (report.resolution === 'actioned') pushModeration(report, 'hidden');
+    }
     return { ok: true, resolution: report?.resolution };
   },
   'reports:reopen': async (data?: { id?: number }) => {
     const report = mockReports.find((r) => r.id === data?.id);
-    if (report) report.resolution = 'pending';
+    if (report) {
+      // Only a takedown has anything to put back; reopening a dismissal changes no row.
+      const wasActioned = report.resolution === 'actioned';
+      report.resolution = 'pending';
+      if (wasActioned) pushModeration(report, 'restored');
+    }
     return { ok: true, resolution: 'pending' };
   }
 };

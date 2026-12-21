@@ -949,6 +949,10 @@ const vocabularies = (module: Record<string, unknown>): Record<string, string[]>
  */
 const BASELINE_EXPORTS: Record<string, string[]> = {
   '@mica/sdk': [
+    // MICA-427: the moderation push's event name, its two actions, and its narrowing.
+    'MODERATION_ACTIONS',
+    'MODERATION_APP_EVENT',
+    'parseModerationEvent',
     // MICA-410
     'AccountMenu',
     'ALL_PERMISSIONS',
@@ -1203,6 +1207,10 @@ const BASELINE_EXPORTS: Record<string, string[]> = {
     'useAppVisible'
   ],
   '@mica/sdk (add-on bundle)': [
+    // MICA-427: the moderation push's event name, its two actions, and its narrowing.
+    'MODERATION_ACTIONS',
+    'MODERATION_APP_EVENT',
+    'parseModerationEvent',
     // MICA-410
     'AccountMenu',
     'ALL_PERMISSIONS',
@@ -1489,6 +1497,9 @@ const BASELINE_EXPORTS: Record<string, string[]> = {
  */
 const BASELINE_TYPE_EXPORTS: Record<string, string[]> = {
   '@mica/sdk': [
+    // MICA-427: the moderation push an app receives for a row it owns.
+    'ModerationAction',
+    'ModerationEventPayload',
     // MICA-410
     'AccountMenuAccount',
     'AccountMenuAction',
@@ -1588,6 +1599,9 @@ const BASELINE_TYPE_EXPORTS: Record<string, string[]> = {
     'PointerDragOptions'
   ],
   '@mica/sdk (add-on bundle)': [
+    // MICA-427: the moderation push an app receives for a row it owns.
+    'ModerationAction',
+    'ModerationEventPayload',
     // MICA-410
     'AccountMenuAccount',
     'AccountMenuAction',
@@ -1869,6 +1883,8 @@ const BASELINE_VOCABULARIES: Record<string, string[]> = {
    * add-on authors that has not happened.
    */
   ALL_CAPABILITIES: ['money', 'jobs'],
+  /** MICA-427. `ModerationAction` is derived from this; an app switches on its members. */
+  MODERATION_ACTIONS: ['hidden', 'restored'],
   /**
    * MICA-260. `AppDevice` is derived from this and `AppManifest.devices` is typed by it;
    * a member dropped here would hide every add-on that named it, on every device.
@@ -2690,6 +2706,8 @@ const BASELINE_TYPE_SHAPES: Record<string, string[]> = {
   PagedStore: [
     'error',
     'hasMore',
+    // MICA-427: a row placed at its sorted position. A widening: no existing use changes.
+    'insert',
     'load',
     'loadMore',
     'loaded',
@@ -2877,6 +2895,8 @@ const BASELINE_SIGNATURES: Record<string, Record<string, string[]>> = {
     filterByQuery: [
       '<T>(items: readonly T[], query: string, fields: (item: T) => (null | string | undefined)[]) => T[]'
     ],
+    // MICA-427: narrows a moderation push's payload, or returns null. An addition.
+    parseModerationEvent: ['(raw: unknown) => ModerationEventPayload | null'],
     flattenTile: ['(tile: AppTile) => string'],
     fly: ['(node: Element, params?: FlyParams | undefined) => TransitionConfig'],
     focusTrap: [

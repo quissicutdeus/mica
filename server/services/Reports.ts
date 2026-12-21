@@ -14,6 +14,7 @@ import {
   isReportableTable,
   isRestorableStatus,
   moderateTarget,
+  moderationAudience,
   oneDecisionAbout,
   registerOwnerDeletionRecorder,
   restoreTarget,
@@ -36,7 +37,100 @@ import { messages } from './Messages';
 import { darkchatMessages, retentionHours } from './DarkchatMessages';
 import type { Report, ReportResolution } from '@mica/shared/types';
 import { reasonOf } from '../lib/sqlErrors';
+import { appEventChannel } from '../lib/appEvents';
+import { FrameworkBridge } from '../lib/FrameworkBridge';
+import { ERASED } from '../lib/statuses';
+import { MODERATION_APP_EVENT, type ModerationAction } from '@mica/shared/moderationEvents';
+
 import { readVersions, VERSIONS_TABLE, type VersionRow } from '../lib/versions';
+
+/** Every loaded character's citizenid, once each: the audience of a public row. */
+const onlineCitizenids = (): string[] => {
+  const out = new Set<string>();
+  for (const src of FrameworkBridge.onlineSources()) {
+    const citizenid = FrameworkBridge.getCitizenId(src);
+    if (citizenid) out.add(citizenid);
+  }
+  return [...out];
+};
+
+/**
+ * Tell the phones that can see a row that moderation hid it or put it back (MICA-427), so an
+ * open feed, thread or channel drops or refetches it in place rather than at the next load.
+ *
+ * Called only once the status write has committed, and never awaited by the decision: the
+ * reply an admin gets, the report's resolution and the audit row are settled before this
+ * starts and nothing here can reach them. Every failure — a read, an app id the channel
+ * refuses, a bridge that cannot list players — is caught and logged by table and id, never
+ * thrown (§8: a push must never fail the write that occasioned it).
+ *
+ * The payload is `shared/moderationEvents.ts`'s: the service, the id, the action and the group
+ * the recipient sees it under. No row and no notification: the app refetches through its own
+ * read, and nothing is stored or toasted. Recipients come from the declaring service
+ * (`moderationAudience`); grouped by `parent_id`, because one DM's two ends see it under two.
+ */
+const pushRow = async (
+  table: ReportableTable,
+  id: number,
+  action: ModerationAction
+): Promise<void> => {
+  const audience = await moderationAudience(table, id, action);
+  if (!audience) return;
+  const channel = appEventChannel(audience.app);
+  const payload = (parent: number | null) => ({
+    service: audience.service,
+    id,
+    action,
+    parent_id: parent
+  });
+  if (audience.recipients === 'online') {
+    const everyone = onlineCitizenids();
+    if (everyone.length > 0) {
+      channel.pushMany(everyone, MODERATION_APP_EVENT, payload(audience.parent_id));
+    }
+    return;
+  }
+  const byParent = new Map<number | null, string[]>();
+  for (const { citizenid, parent_id } of audience.recipients) {
+    const group = byParent.get(parent_id) ?? [];
+    group.push(citizenid);
+    byParent.set(parent_id, group);
+  }
+  for (const [parent, citizenids] of byParent) {
+    channel.pushMany(citizenids, MODERATION_APP_EVENT, payload(parent));
+  }
+};
+
+/**
+ * The push in flight for each row, so the next one about the same row waits for it.
+ *
+ * Each push reads its audience before it sends, and those reads take as long as they take: a
+ * takedown reopened a moment later could otherwise deliver `restored` and then `hidden`,
+ * leaving every open view showing the row as gone when it is back. Chained per
+ * `(table, id)` — rows are independent, so nothing else queues — and the entry is dropped
+ * once its chain is idle, so the map holds only rows with a push still running.
+ */
+const inFlight = new Map<string, Promise<void>>();
+
+const announceModeration = (
+  table: ReportableTable,
+  id: number,
+  action: ModerationAction
+): Promise<void> => {
+  const key = `${table}#${id}`;
+  const next = (inFlight.get(key) ?? Promise.resolve())
+    .then(() => pushRow(table, id, action))
+    .catch((error: unknown) => {
+      console.error(
+        `[reports] ${table} #${id} was ${action}, but telling open phones failed: ${reasonOf(error)}`
+      );
+    });
+  inFlight.set(key, next);
+  void next.then(() => {
+    if (inFlight.get(key) === next) inFlight.delete(key);
+  });
+  return next;
+};
 
 /**
  * What a reopen restores when the report holds no record of what its takedown replaced: a
@@ -636,10 +730,13 @@ app.registerEvent('reopen', async (source, cbId, data, citizenid) => {
        * admin the content is back when it is not, so the report is put back as it was, below,
        * and the admin told why.
        */
+      const restoredTo = isRestorableStatus(recorded)
+        ? recorded
+        : unrecordedPriorStatus(report.target_table);
       const restored = await restoreTarget(
         report.target_table as ReportableTable,
         report.target_id,
-        isRestorableStatus(recorded) ? recorded : unrecordedPriorStatus(report.target_table),
+        restoredTo,
         citizenid,
         `report #${id} reopened`
       );
@@ -647,6 +744,15 @@ app.registerEvent('reopen', async (source, cbId, data, citizenid) => {
         throw new PlayerFacingError(
           'That content can no longer be put back as it was, so the report stays resolved.',
           { key: 'server.reports.notRestorable' }
+        );
+      }
+      // Committed: tell whoever can see it. Not for a row put back as erased — its owner was
+      // purged while it was down, and there is nothing for any app to show again.
+      if (restoredTo !== ERASED) {
+        void announceModeration(
+          report.target_table as ReportableTable,
+          report.target_id,
+          'restored'
         );
       }
     } catch (error) {
@@ -751,6 +857,13 @@ app.registerEvent('resolve', async (source, cbId, data, citizenid) => {
         // over content that is still up — mirroring `reopen` above, and `Hodlr` sell's refund.
         await repo.resolve(id, 'pending');
         throw error;
+      }
+
+      // The takedown has committed: tell whoever can see the row (MICA-427). Not when it
+      // changed nothing — no row (`null`), or one another report had already taken down — nor
+      // for a row already erased, which no app shows; the restore side skips it the same way.
+      if (replaced !== null && replaced !== 'moderated' && replaced !== ERASED) {
+        void announceModeration(report.target_table as ReportableTable, report.target_id, 'hidden');
       }
 
       /**

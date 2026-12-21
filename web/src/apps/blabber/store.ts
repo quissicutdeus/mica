@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { writable, derived } from 'svelte/store';
+import { writable, derived, get } from 'svelte/store';
 import type {
   Account,
   Blab,
@@ -11,6 +11,8 @@ import type {
   FollowStats
 } from '@mica/shared/types';
 import {
+  MODERATION_APP_EVENT,
+  parseModerationEvent,
   createPagedStore,
   createReactionStore,
   useAccounts,
@@ -696,6 +698,57 @@ export const loadTrendingTags = async (): Promise<void> => {
 /** Blabs carrying one exact tag — the shared landing spot for a Tags result, an inline tap, or a trending chip. */
 export const taggedBlabs = createPagedStore<Blab>('by_tag', { service: 'blabber' });
 export const loadTaggedBlabs = (tag: string): Promise<void> => taggedBlabs.load({ tag });
+
+/**
+ * A moderation decision about a row Blabber renders (MICA-427), applied to what is held.
+ *
+ * A takedown drops the Blab by id from every list that can hold one: the two feeds, search and a
+ * tag's page. A restore reads the Blab back through `view` and `insert`s it into the public
+ * feed at its place by id, the order the feed is read in. `view` answers only an `active` row,
+ * so a restore to `deleted` comes back empty, and that is not an error to show: the Blab is
+ * dropped quietly, as it is when the read is refused. It is only put back when it is a post of
+ * its own (`view` answers a reply with its root, and a reply belongs in its thread, not the
+ * feed), and not when its author is one I have blocked, which `view` does not filter. The
+ * Following feed, search and tags pick it up on their next load.
+ *
+ * A DM (`dms`) refreshes the inbox, whose previews may quote the message. An open thread is
+ * component state and reads again when it is opened.
+ *
+ * A replayed restore is skipped, because `onAppForeground` already reloads for it. A replayed
+ * takedown still applies, because dropping by id is idempotent.
+ */
+export const applyModeration = async (raw: unknown, replayed = false): Promise<void> => {
+  const event = parseModerationEvent(raw);
+  if (!event || (replayed && event.action === 'restored')) return;
+
+  if (event.service === 'dms') {
+    await loadDmThreads();
+    return;
+  }
+  if (event.service !== 'blabber') return;
+
+  if (event.action === 'hidden') {
+    for (const list of [feed, followingFeed, blabResults, taggedBlabs]) list.remove(event.id);
+    return;
+  }
+
+  const { root } = await viewBlab(event.id).catch(() => ({ root: null }));
+  if (!root || root.id !== event.id || get(followStats)[root.account_id]?.blockedByMe) {
+    feed.remove(event.id);
+    return;
+  }
+  feed.insert(root);
+};
+
+/**
+ * At module scope, like the `dm` listener above, so a decision lands whether or not the feed is
+ * on screen: the store outlives the view.
+ */
+onBlabberKind(MODERATION_APP_EVENT, (event) => {
+  void applyModeration(event.payload, event.replayed).catch((error: unknown) => {
+    console.warn('micaOS Blabber: could not apply a moderation update', error);
+  });
+});
 
 /**
  * What the app's components call. Was `sdk/host/useBlabber.ts`; an add-on cannot put a

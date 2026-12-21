@@ -11,7 +11,7 @@ import type {
   SparkProfile,
   SparkVerdict
 } from '@mica/shared/types';
-import { createPagedStore, useDirectMessages, useService } from '@mica/sdk';
+import { createPagedStore, parseModerationEvent, useDirectMessages, useService } from '@mica/sdk';
 
 /**
  * Spark's data layer (MICA-255), inside the app, for Glimpse's reason: an add-on cannot put a
@@ -183,3 +183,25 @@ export const inbox = derived([matches, threads], ([list, rows]): InboxRow[] =>
     })
     .sort((a, b) => stamp(b) - stamp(a))
 );
+
+/**
+ * A moderation decision about a row Spark renders (MICA-427).
+ *
+ * A profile (`spark`) taken down leaves the deck by id. The matches are read again, because a
+ * match carries the other profile. A restore does nothing: the deck has no place to put a card
+ * back, and the next `refillDeck` deals it again if it is still due. A DM (`dms`), either way,
+ * reads the inbox again, whose previews may quote the message.
+ *
+ * A replayed restore is skipped, because `onAppForeground` already reloads for it.
+ */
+export const applyModeration = async (raw: unknown, replayed = false): Promise<void> => {
+  const event = parseModerationEvent(raw);
+  if (!event || (replayed && event.action === 'restored')) return;
+
+  if (event.service === 'dms') {
+    await loadThreads();
+  } else if (event.service === 'spark' && event.action === 'hidden') {
+    deck.remove(event.id);
+    await loadMatches();
+  }
+};

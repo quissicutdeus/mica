@@ -8,11 +8,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import {
     Screen,
     registerMessages,
+    useAppEvents,
     useAppLevels,
     useDeepLink,
     useLocale,
+    useMarketplace,
+    MODERATION_APP_EVENT,
     type AppProps
   } from '@mica/sdk';
+  import { applyModeration } from './moderation';
   import Feed from './components/Feed.svelte';
   import ListingDetail from './components/ListingDetail.svelte';
   import CreateListing from './components/CreateListing.svelte';
@@ -30,6 +34,28 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     { name: 'feed' } | { name: 'detail'; id: number } | { name: 'create' } | { name: 'mine' };
 
   let screen = $state<MarketplaceScreen>({ name: 'feed' });
+
+  /**
+   * A listing taken down or restored (MICA-427). `moderation.ts` applies it to the lists; a
+   * detail screen whose listing was taken down goes back to the feed, because the listing is no
+   * longer there to show.
+   */
+  const marketplace = useMarketplace();
+  useAppEvents('marketplace').on(MODERATION_APP_EVENT, (event) => {
+    void applyModeration(event.payload, marketplace, event.replayed)
+      .then((decision) => {
+        if (
+          decision?.action === 'hidden' &&
+          screen.name === 'detail' &&
+          screen.id === decision.id
+        ) {
+          screen = { name: 'feed' };
+        }
+      })
+      .catch((error: unknown) => {
+        console.warn('micaOS Snatchr: could not apply a moderation update', error);
+      });
+  });
 
   /**
    * Open the listing a search result named (MICA-286).

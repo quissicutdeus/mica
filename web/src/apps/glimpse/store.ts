@@ -13,9 +13,12 @@ import type {
   GlimpsePost
 } from '@mica/shared/types';
 import {
+  MODERATION_APP_EVENT,
+  parseModerationEvent,
   createPagedStore,
   createReactionStore,
   useAccounts,
+  useAppEvents,
   usePersisted,
   useService
 } from '@mica/sdk';
@@ -381,3 +384,44 @@ export const toggleFollow = async (accountId: number): Promise<void> => {
     throw error;
   }
 };
+
+/**
+ * A moderation decision about a post (MICA-427), applied to the two feeds.
+ *
+ * A takedown drops the post by id. A restore reads it back through `viewPost` and `insert`s it
+ * into the public feed at its place by id, the order the feed is read in. A read that answers
+ * null or is refused (a row not shown to this player, including one blocked either way, or one
+ * restored to `deleted`) drops the post quietly instead: it is not an error to show. The
+ * Following feed picks it up on its next load.
+ * Comments (`glimpse_comments`) and the open post are `PostDetail`'s: they are that
+ * component's own state.
+ *
+ * A replayed restore is skipped, because `onAppForeground` already reloads for it. A replayed
+ * takedown still applies, because dropping by id is idempotent.
+ */
+export const applyModeration = async (raw: unknown, replayed = false): Promise<void> => {
+  const event = parseModerationEvent(raw);
+  if (!event || event.service !== 'glimpse') return;
+  if (replayed && event.action === 'restored') return;
+
+  if (event.action === 'hidden') {
+    feed.remove(event.id);
+    followingFeed.remove(event.id);
+    return;
+  }
+
+  const post = await viewPost(event.id).catch(() => null);
+  if (post) {
+    feed.insert(post);
+  } else {
+    feed.remove(event.id);
+    followingFeed.remove(event.id);
+  }
+};
+
+// Module scope, so a decision lands whether or not the feed is on screen.
+useAppEvents('glimpse').on(MODERATION_APP_EVENT, (event) => {
+  void applyModeration(event.payload, event.replayed).catch((error: unknown) => {
+    console.warn('micaOS Glimpse: could not apply a moderation update', error);
+  });
+});

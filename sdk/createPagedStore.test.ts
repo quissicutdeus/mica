@@ -268,6 +268,72 @@ describe('createPagedStore', () => {
     });
   });
 
+  describe('MICA-427: insert at the sorted position', () => {
+    /** A store whose first page is `ids`, `id DESC`, with or without a page after it. */
+    const loadedWith = async (ids: number[], more: boolean) => {
+      const store = createPagedStore<Row>('getFeed');
+      vi.spyOn(fetchNuiModule, 'fetchNui').mockResolvedValueOnce({
+        rows: ids.map((id) => ({ id, label: `r${id}` })),
+        nextCursor: more ? ids[ids.length - 1] : null
+      });
+      await store.load();
+      return store;
+    };
+    const idsOf = (store: { subscribe: (run: (rows: Row[]) => void) => () => void }) =>
+      get(store).map((r) => r.id);
+
+    it('lands a row between its neighbours, not at the head', async () => {
+      const store = await loadedWith([9, 7, 3], true);
+      store.insert({ id: 5, label: 'restored' });
+      expect(idsOf(store)).toEqual([9, 7, 5, 3]);
+    });
+
+    it('lands a row newer than everything at the head', async () => {
+      const store = await loadedWith([9, 7, 3], true);
+      store.insert({ id: 12, label: 'restored' });
+      expect(idsOf(store)).toEqual([12, 9, 7, 3]);
+    });
+
+    it('leaves out a row past the loaded window while the server has more', async () => {
+      const store = await loadedWith([9, 7, 3], true);
+      store.insert({ id: 2, label: 'restored' });
+      expect(idsOf(store)).toEqual([9, 7, 3]);
+    });
+
+    it('puts a row that sorts last at the end once every page is loaded', async () => {
+      const store = await loadedWith([9, 7, 3], false);
+      store.insert({ id: 2, label: 'restored' });
+      expect(idsOf(store)).toEqual([9, 7, 3, 2]);
+    });
+
+    it('replaces a row already in the window rather than adding a second copy', async () => {
+      const store = await loadedWith([9, 7, 3], true);
+      store.insert({ id: 7, label: 'restored' });
+      expect(get(store)).toEqual([
+        { id: 9, label: 'r9' },
+        { id: 7, label: 'restored' },
+        { id: 3, label: 'r3' }
+      ]);
+    });
+
+    it('fills a loaded, empty, complete list, and waits for the first page otherwise', async () => {
+      const empty = await loadedWith([], false);
+      empty.insert({ id: 4, label: 'restored' });
+      expect(idsOf(empty)).toEqual([4]);
+
+      const unloaded = createPagedStore<Row>('getFeed');
+      unloaded.insert({ id: 4, label: 'restored' });
+      expect(idsOf(unloaded)).toEqual([]);
+    });
+
+    it("follows the caller's order when the list is not id DESC", async () => {
+      // An inbox ordered oldest-first by label, say: the store cannot know, so it is told.
+      const store = await loadedWith([1, 2, 3], false);
+      store.insert({ id: 9, label: 'r2a' }, (a, b) => a.label.localeCompare(b.label));
+      expect(idsOf(store)).toEqual([1, 2, 9, 3]);
+    });
+  });
+
   describe('MICA-118: cursor/hasMore agreement after a failed first-page load', () => {
     it('leaves cursor and hasMore agreeing, so loadMore actually retries instead of being wired to false forever', async () => {
       const store = createPagedStore<Row>('getFeed');

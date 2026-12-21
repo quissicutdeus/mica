@@ -19,6 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     registerMessages,
     useAppAction,
     useAppEvents,
+    MODERATION_APP_EVENT,
     useAppLevels,
     useDeepLink,
     useLocale,
@@ -46,6 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     saveProfile,
     swipe,
     unmatch,
+    applyModeration,
     type SparkProfileInput
   } from './store';
   import Deck from './components/Deck.svelte';
@@ -151,6 +153,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     )
       return;
     void loadThreads();
+  });
+
+  // A takedown or a restore of a profile or a DM (MICA-427). The store applies it.
+  events.on(MODERATION_APP_EVENT, (event) => {
+    void applyModeration(event.payload, event.replayed).catch((error: unknown) => {
+      console.warn('micaOS Spark: could not apply a moderation update', error);
+    });
   });
 
   /** The open thread went away underneath it — unmatched, blocked, deleted: back to the list. */

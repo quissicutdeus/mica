@@ -148,7 +148,7 @@ const ID_FIELD = /(^id$|Id$|_id$)/;
 const ID_LIST = /(^ids$|Ids$|_ids$)/;
 
 /** A 1×1 PNG: `media.data` takes an inline image and nothing else (MICA-339). */
-const PNG =
+export const PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 /** The refusals that happen before an action's own code runs, and so prove nothing about it. */

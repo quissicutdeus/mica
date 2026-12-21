@@ -84,3 +84,4 @@ after the link — `lane-protocol` has why.
 - [A snapshot of `emitNet.mock.calls` keeps growing](mock-calls-is-a-live-array.md)
 - [An ISO cutoff fails only in strict mode](iso-cutoff-fails-only-in-strict-mode.md)
 - [oxmysql answers a timestamp as zone-skewed epoch ms](oxmysql-timestamps-are-epoch-ms.md)
+- [Shipped membership keys share a name, so a swap is invisible](shipped-membership-keys-share-a-name.md)

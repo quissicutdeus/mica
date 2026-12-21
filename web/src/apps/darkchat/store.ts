@@ -11,7 +11,7 @@ import type {
   DarkchatMember,
   DarkchatMessage
 } from '@mica/shared/types';
-import { useService } from '@mica/sdk';
+import { parseModerationEvent, useService } from '@mica/sdk';
 
 /**
  * Dark Chat's data layer (MICA-254), inside the app, for Glimpse's reason: an add-on cannot put
@@ -234,4 +234,37 @@ export const receiveMessage = (payload: Record<string, unknown>): void => {
  */
 export const receiveRemoval = (payload: Record<string, unknown>): void => {
   if (typeof payload.channel_id === 'number') forgetChannel(payload.channel_id);
+};
+
+/**
+ * A moderation decision about a message (MICA-427): event `moderation`, the message's channel in
+ * `parent_id`. Not `removed`, which is a member put out of a channel.
+ *
+ * A takedown drops the message by id from its channel's thread, or from every held thread when
+ * the push names no channel. A restore reads the channel's newest page again, as `loadMessages`
+ * does on open: `darkchat_messages` has no read by id, and the page puts the message back at its
+ * place by id. A channel that is not held is left alone, because opening it reads it. A replayed
+ * restore is skipped, because opening already reads.
+ */
+export const applyModeration = async (raw: unknown, replayed = false): Promise<void> => {
+  const event = parseModerationEvent(raw);
+  if (!event || event.service !== 'darkchat_messages') return;
+
+  if (event.action === 'hidden') {
+    messages.update((map) => {
+      const channels = event.parent_id === null ? Object.keys(map).map(Number) : [event.parent_id];
+      let next = map;
+      for (const channelId of channels) {
+        const held = map[channelId];
+        if (!held?.some((message) => message.id === event.id)) continue;
+        next = { ...next, [channelId]: held.filter((message) => message.id !== event.id) };
+      }
+      return next;
+    });
+    return;
+  }
+
+  if (replayed || event.parent_id === null) return;
+  if (get(messages)[event.parent_id] === undefined) return;
+  await loadMessages(event.parent_id);
 };
