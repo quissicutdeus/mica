@@ -20,3 +20,4 @@ lane needs goes to `lane-protocol` instead.
 - [A superseded run, as the API shows it](superseded-run-shape.md) — job ends
   cancelled; proof is the job log; hand-cancelled 1871/1878 have no such job
 - [A Renovate package-name rule also holds npm aliases](renovate-package-rule-holds-npm-aliases.md)
+- [svelte-check's plain --tsgo needs a content mapper](svelte-check-tsgo-needs-a-content-mapper.md)
