@@ -34,7 +34,16 @@ test.skip(
   'set SCREENSHOTS=1 to regenerate docs/screenshots/ — the normal suite never writes them'
 );
 
-test.use({ deviceScaleFactor: 2 });
+// A fixed wall clock and zone, so a regenerated PNG differs only when the phone does. Without
+// this the status bar's time, the mock messages' timestamps and the bank's dates all moved on
+// every run (MICA-511). `setFixedTime` freezes `Date` only, so animations and timers still run.
+const CAPTURE_INSTANT = new Date('2026-12-20T21:41:00Z');
+
+test.use({ deviceScaleFactor: 2, timezoneId: 'UTC' });
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(CAPTURE_INSTANT);
+});
 
 /** Clip to the frame — the bezel and screen — never the whole page. */
 const capture = async (page: Page, name: string): Promise<void> => {
