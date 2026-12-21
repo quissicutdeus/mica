@@ -58,13 +58,11 @@ const mockSettings = new Map<string, string>();
  * ones an e2e had seeded before navigation. A fresh install then looked like an existing
  * one and the first-run hint never showed (`defects.spec.ts`'s "the hint sits above the
  * Dock icons" test). A snapshot taken once, here, at module scope, is what "the server's
- * copy as of page load" actually means: this module sits behind a **static** import chain
- * from `fetchNui.ts` (`transport.ts` imports `registry.ts`, whose glob is eager), which
- * every service that can reach the network — `web/src/services/settings.ts` included —
- * imports before it can make a single call, so this line runs during the bundle's
- * initial, synchronous module evaluation, strictly before Svelte schedules the first
- * `onMount` (Shell's included) and therefore before anything the phone's own boot could
- * have written. Anything written *after* this line — the phone's own boot, or a player's
+ * copy as of page load" actually means: this module is evaluated by `registry.ts`'s eager
+ * glob, and `registry.ts` is the dynamic import `main.ts` awaits before it mounts the shell
+ * in a browser (MICA-452, `nui/transport.ts`'s `loadMockRegistry`), so this line runs
+ * strictly before Svelte schedules the first `onMount` (Shell's included) and therefore
+ * before anything the phone's own boot could have written. Anything written *after* this line — the phone's own boot, or a player's
  * actual session — only ever reaches `settings:getAll` through `mockSettings`, via
  * `settings:set`, exactly like the real table.
  *

@@ -39,8 +39,13 @@ test.describe('Audio idle suspend', () => {
   });
 
   test('suspends after ten idle seconds, and the next sound resumes it', async ({ page }) => {
-    // Boot prefetch creates the context, but with no gesture yet it is not running.
-    expect(await states(page)).not.toContain('running');
+    // Boot prefetch creates the context, and where the page has had no user activation the
+    // autoplay policy keeps it from running. Chromium 103 (the cef-floor project) reports
+    // `userActivation.hasBeenActive` as already true after `goto`, so a context there may
+    // legitimately be running with no gesture; asserting "not running" would only be racing
+    // its suspended-to-running transition. So assert it only where the policy applies.
+    const activated = await page.evaluate(() => navigator.userActivation?.hasBeenActive ?? false);
+    if (!activated) expect(await states(page)).not.toContain('running');
 
     await page.locator("button[aria-label='Volume Up']").click();
     await expect.poll(() => states(page)).toEqual(['running']);

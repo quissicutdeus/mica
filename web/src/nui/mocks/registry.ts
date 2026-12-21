@@ -34,10 +34,11 @@ export type MockHandler<T = any> = (data?: any, context?: MockContext) => Promis
  * the contracts and the server's registered events.
  *
  * **Eager, and that is load-bearing.** An eager glob compiles to static imports, so every
- * service file evaluates during the bundle's initial, synchronous module evaluation, exactly
- * as when this was one file. `services/settings.ts` snapshots `localStorage` at module scope
- * and depends on doing it before the phone's own boot writes anything (MICA-287 round 5); a
- * lazy glob would take that snapshot after.
+ * service file evaluates as this module does, in one step. `services/settings.ts` snapshots
+ * `localStorage` at module scope and depends on doing it before the phone's own boot writes
+ * anything (MICA-287 round 5). This module is itself a dynamic import since MICA-452 — its
+ * own chunk, so CEF never parses it — and `main.ts` mounts the shell only once it has
+ * loaded; a lazy glob here would let a service file evaluate after mount, on first use.
  */
 const serviceMocks = import.meta.glob<Record<string, MockHandler>>(
   ['./services/*.ts', '!./services/*.test.ts'],

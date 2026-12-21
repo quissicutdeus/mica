@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { hostRuntime } from '@mica/sdk';
-import { MockRegistry } from './mocks/registry';
+// Type-only: erased, so it pulls nothing into the startup chunk (MICA-452).
+import type { MockRegistry } from './mocks/registry';
 import { GENERIC_SERVICE_ACTION } from '@mica/shared/rpc';
 
 export interface ITransportAdapter {
@@ -149,6 +150,34 @@ const recordMockCall = (event: string, reply: unknown): void => {
   (window.mockCalls ??= []).push(call);
 };
 
+type MockRegistryApi = typeof MockRegistry;
+
+let mockRegistryLoad: Promise<MockRegistryApi> | null = null;
+
+/**
+ * The browser mock registry, loaded once, on first ask (MICA-452).
+ *
+ * A dynamic import, so every mock service — the whole glob, kept eager *inside* that chunk —
+ * lands in a chunk of its own and never in the startup chunk CEF parses: in game
+ * `getTransport()` picks `NuiTransportAdapter` and nothing calls this. `main.ts` calls it
+ * before mounting the shell on the browser path, which is what keeps `services/settings.ts`'s
+ * `localStorage` snapshot ahead of the phone's own boot (MICA-287 round 5); `send` below
+ * awaits the same promise, so a call that somehow precedes that still reaches a loaded
+ * registry rather than racing it.
+ *
+ * A failed load is not cached: the next call tries again instead of failing forever.
+ */
+export function loadMockRegistry(): Promise<MockRegistryApi> {
+  mockRegistryLoad ??= import('./mocks/registry').then(
+    (module) => module.MockRegistry,
+    (err: unknown) => {
+      mockRegistryLoad = null;
+      throw err;
+    }
+  );
+  return mockRegistryLoad;
+}
+
 export class MockTransportAdapter implements ITransportAdapter {
   /**
    * No `MockRegistry.has` guard, deliberately (MICA-195).
@@ -161,7 +190,8 @@ export class MockTransportAdapter implements ITransportAdapter {
    * warns (or throws, for a write) where `web/e2e/support/test.ts` fails the spec on it.
    */
   async send<T = unknown>(event: string, data?: unknown): Promise<T> {
-    const reply = (await MockRegistry.handle(event, data)) as T;
+    const registry = await loadMockRegistry();
+    const reply = (await registry.handle(event, data)) as T;
     recordMockCall(recordedName(event, data), reply);
     return reply;
   }
