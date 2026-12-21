@@ -1,5 +1,8 @@
 {
   "extends": "./tsconfig.app.json",
+  // MICA-516: first, ahead of every `include` match, so its `*.svelte` declaration precedes
+  // `src/vite-env.d.ts`'s. The file says why that order decides the build.
+  "files": ["scripts/typedoc-svelte.d.ts"],
   "include": [
     "src/**/*.ts",
     "src/**/*.js",

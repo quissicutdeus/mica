@@ -59,3 +59,4 @@ why.
 - [`.transition*` overrides `duration-*`](transition-utility-overrides-duration.md)
 - [No e2e spec compares pixels](screenshots-spec-is-not-a-visual-assertion.md)
 - [An assigned store method survives `restoreAllMocks`](assigned-store-method-survives-restore.md)
+- [`svelte-check --tsgo` rewrites svelte's types in `node_modules`](svelte-check-tsgo-rewrites-node-modules.md)
