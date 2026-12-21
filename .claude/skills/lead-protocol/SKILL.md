@@ -26,8 +26,12 @@ every code-writing agent type preloads; do not repeat it in a brief.
   keep working, covers the batch tip before the push; a red gate there is fixed
   forward by the lane that owns the file. A commit in the middle of a batch may
   not pass alone, which is accepted on `dev`; anything moving to `main` gets a
-  full `pnpm verify` over its exact tree. CI runs every gate on the push
-  regardless.
+  full `pnpm verify` over its exact tree. **CI does not run e2e on a push to
+  `dev`** (nor the demo image build): build-test.yml runs them only on a pull
+  request, a push to `main` and a manual run. So the batch's local full e2e is
+  the only full e2e a `dev` push gets; skipping it leaves the suite unrun until
+  the next PR to `main`, and the owner must be told exactly that. On 2026-12-20
+  the lead twice said CI would cover it, and it did not.
 - **Use the full team wherever it helps** (2026-12-21). A ticket gets every lane
   whose rules it needs, not only the one that builds it: the `e2e` lane for a
   spec that pins the change, `sdk` for a file under `sdk/`, `review` before
