@@ -29,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <button
   type="button"
-  class="bg-primary-container text-on-primary-container hover:bg-primary-container-hover shadow-fab text-label-large duration-medium ease-standard absolute right-5 z-30 flex cursor-pointer items-center justify-center rounded-full transition-all active:scale-95 {raised
+  class="bg-primary-container text-on-primary-container hover:bg-primary-container-hover shadow-fab text-label-large duration-medium ease-standard absolute right-5 z-30 flex cursor-pointer items-center justify-center rounded-full transition-transform-opacity active:scale-95 {raised
     ? 'bottom-20'
     : 'bottom-5'} {collapsed ? 'h-11 w-11 p-0' : 'gap-2 px-4 py-2.5'}"
   {onclick}
@@ -38,6 +38,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 >
   {@render icon()}
   {#if !collapsed}
-    <span class="duration-medium whitespace-nowrap transition-all">{label}</span>
+    <span class="whitespace-nowrap">{label}</span>
   {/if}
 </button>

@@ -85,12 +85,27 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     });
     return { destroy: detach };
   }
+
+  /**
+   * MICA-456: the scrim is a plain `rgba` while it fades and blurred only once it rests.
+   * A `backdrop-filter` under an animating `opacity` is re-blurred on every frame of the fade;
+   * at rest the blur is the same as it always was, so a settled screenshot does not change.
+   * Blurred by default, so a scrim that mounts with no intro (no transition plays on a first
+   * render) is never left without it.
+   */
+  let scrimFading = $state(false);
 </script>
 
 {#if folder}
   <div
     transition:fade={{ duration: 150 }}
-    class="bg-scrim absolute inset-0 z-56 flex items-center justify-center p-8 backdrop-blur-sm"
+    class="bg-scrim absolute inset-0 z-56 flex items-center justify-center p-8 {scrimFading
+      ? ''
+      : 'backdrop-blur-sm'}"
+    onintrostart={() => (scrimFading = true)}
+    onintroend={() => (scrimFading = false)}
+    onoutrostart={() => (scrimFading = true)}
+    onoutroend={() => (scrimFading = false)}
     onclick={(e) => {
       // Only a click on the scrim itself closes. This used to be `onclick={close}` here
       // and a `stopPropagation` handler on the card, which cost the card a

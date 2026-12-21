@@ -57,18 +57,29 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <button
       type="button"
       aria-pressed={selected === opt.id}
-      class="text-label-large flex-1 cursor-pointer rounded-chip py-1.5 text-center transition-all {selected ===
+      class="text-label-large relative flex-1 cursor-pointer rounded-chip py-1.5 text-center {selected ===
       opt.id
-        ? 'bg-surface-container-high-selected text-on-surface shadow-elevation-1'
-        : 'text-on-surface-variant hover:text-on-surface'} duration-short ease-standard"
+        ? 'text-on-surface'
+        : 'text-on-surface-variant hover:text-on-surface'}"
       onclick={() => select(opt.id)}
     >
-      {opt.label}
-      {#if opt.badge}
-        <span class="bg-error text-on-error text-label-small ml-1 rounded-full px-1.5">
-          {opt.badge}
-        </span>
-      {/if}
+      <!-- The selected pill is its own layer that fades by opacity, rather than the button's
+           background and shadow transitioning — those repaint every frame (MICA-456). -->
+      <span
+        aria-hidden="true"
+        class="bg-surface-container-high-selected shadow-elevation-1 transition-transform-opacity duration-short ease-standard absolute inset-0 rounded-chip {selected ===
+        opt.id
+          ? ''
+          : 'opacity-0'}"
+      ></span>
+      <span class="relative">
+        {opt.label}
+        {#if opt.badge}
+          <span class="bg-error text-on-error text-label-small ml-1 rounded-full px-1.5">
+            {opt.badge}
+          </span>
+        {/if}
+      </span>
     </button>
   {/each}
 </div>

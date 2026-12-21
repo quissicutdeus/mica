@@ -66,10 +66,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      carries the surface and the border and reaches all the way down behind the gesture bar;
      the inner one is the row, padded normally. Collapsing them into a single
      `pb-home-indicator` put the send button's edge exactly on the bar's, which reads as
-     touching it. -->
-<div
-  class="border-outline-variant bg-surface-container pb-home-indicator border-t backdrop-blur-md"
->
+     touching it.
+
+     No backdrop blur: `surface-container` is an opaque `rgb()` under every seed
+     (`lib/m3.ts`), so a blur here showed nothing and still re-blurred the scrolling thread
+     behind it every frame (MICA-456). -->
+<div class="border-outline-variant bg-surface-container pb-home-indicator border-t">
   <div class="p-3">
     {@render above?.()}
 

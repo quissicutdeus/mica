@@ -128,7 +128,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   aria-modal="true"
   aria-label={heading}
   tabindex="-1"
-  class="animate-in fade-in bg-surface-container-high duration-medium ease-emphasized absolute inset-0 z-30 flex flex-col outline-none backdrop-blur-md"
+  class="animate-in fade-in bg-surface-container-high duration-medium ease-emphasized absolute inset-0 z-30 flex flex-col outline-none"
 >
   <!-- Header. An `h2`, as every sdk/ui dialog titles itself: the screen under it holds the
        `h1`, and a jump to `h3` is axe's `heading-order` (MICA-406). -->
@@ -153,7 +153,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         {@const selected = isSelected(photo.id)}
         <button
           type="button"
-          class="group bg-surface-container relative aspect-square overflow-hidden rounded-box border transition-all {selected
+          class="group bg-surface-container relative aspect-square overflow-hidden rounded-box border transition-transform-opacity {selected
             ? 'ring-primary border-primary ring-2'
             : 'border-outline-variant hover:border-outline'} duration-short ease-standard"
           onclick={() => onmultichange?.(photo.id, photo)}
@@ -171,7 +171,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <button
           type="button"
           disabled={picking !== null}
-          class="group border-outline-variant bg-surface-container hover:border-primary duration-short ease-standard relative aspect-square overflow-hidden rounded-box border transition-all {picking ===
+          class="group border-outline-variant bg-surface-container hover:border-primary duration-short ease-standard relative aspect-square overflow-hidden rounded-box border transition-transform-opacity {picking ===
           photo.id
             ? 'opacity-50'
             : ''}"

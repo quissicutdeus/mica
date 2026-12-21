@@ -168,6 +168,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     const value = Number((e.currentTarget as HTMLInputElement).value) / 100;
     brightness.set(value);
   };
+
+  /**
+   * MICA-456: the scrim is a plain `rgba` while it fades and blurred only once it rests.
+   * A `backdrop-filter` under an animating `opacity` is re-blurred on every frame of the fade;
+   * at rest the blur is the same as it always was, so a settled screenshot does not change.
+   * Blurred by default, so a scrim that mounts with no intro (no transition plays on a first
+   * render) is never left without it.
+   */
+  let scrimFading = $state(false);
 </script>
 
 <!-- Brightness is a dimming layer: the phone had no brightness before this. Always mounted
@@ -190,7 +199,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       : $controlCenterDragProgress}
   <div
     transition:fade={{ duration: 200 }}
-    class="bg-scrim absolute inset-0 z-40 backdrop-blur-sm"
+    class="bg-scrim absolute inset-0 z-40 {scrimFading ? '' : 'backdrop-blur-sm'}"
+    onintrostart={() => (scrimFading = true)}
+    onintroend={() => (scrimFading = false)}
+    onoutrostart={() => (scrimFading = true)}
+    onoutroend={() => (scrimFading = false)}
     onclick={closeControlCenter}
     role="presentation"
   ></div>

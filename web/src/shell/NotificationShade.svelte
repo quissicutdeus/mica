@@ -268,6 +268,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     }, 250);
     return () => clearTimeout(timeout);
   });
+
+  /**
+   * MICA-456: the scrim is a plain `rgba` while it fades and blurred only once it rests.
+   * A `backdrop-filter` under an animating `opacity` is re-blurred on every frame of the fade;
+   * at rest the blur is the same as it always was, so a settled screenshot does not change.
+   * Blurred by default, so a scrim that mounts with no intro (no transition plays on a first
+   * render) is never left without it.
+   */
+  let scrimFading = $state(false);
 </script>
 
 <!-- Drag-to-open (from the status bar, in `PhoneFrame.svelte`) and drag-to-close (from
@@ -285,7 +294,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   <!-- Background Backdrop -->
   <div
     transition:fade={{ duration: 200 }}
-    class="bg-scrim absolute inset-0 z-40 backdrop-blur-sm"
+    class="bg-scrim absolute inset-0 z-40 {scrimFading ? '' : 'backdrop-blur-sm'}"
+    onintrostart={() => (scrimFading = true)}
+    onintroend={() => (scrimFading = false)}
+    onoutrostart={() => (scrimFading = true)}
+    onoutroend={() => (scrimFading = false)}
     onclick={closeShade}
     role="presentation"
   ></div>
@@ -455,7 +468,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                   <div
                     transition:fly={{ y: 10, duration: 150 }}
                     data-shade-row
-                    class="group border-outline-variant bg-surface hover:border-outline-variant hover:bg-surface shadow-elevation-3 duration-short ease-standard relative flex items-start gap-2 rounded-box border p-3.5 opacity-90 transition-all hover:opacity-100 active:scale-[0.99]"
+                    class="group border-outline-variant bg-surface hover:border-outline-variant hover:bg-surface shadow-elevation-3 duration-short ease-standard relative flex items-start gap-2 rounded-box border p-3.5 opacity-90 transition-transform-opacity hover:opacity-100 active:scale-[0.99]"
                   >
                     <button
                       type="button"
@@ -494,7 +507,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                     </button>
                     <button
                       type="button"
-                      class="text-primary hover:bg-surface-container duration-short ease-standard relative z-10 shrink-0 rounded-full p-1 transition-all"
+                      class="text-primary hover:bg-surface-container duration-short ease-standard relative z-10 shrink-0 rounded-full p-1 transition-transform-opacity"
                       onclick={() => restoreSingle(item.id)}
                       title={$t('shell.restoreToActive')}
                       aria-label={$t('shell.restoreToActive')}
@@ -678,7 +691,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                   <div
                     transition:fly={{ y: 10, duration: 150 }}
                     data-shade-row
-                    class="group border-outline-variant bg-surface hover:border-outline-variant hover:bg-surface shadow-elevation-3 duration-short ease-standard relative flex items-start gap-2 rounded-box border p-3.5 transition-all active:scale-[0.99]"
+                    class="group border-outline-variant bg-surface hover:border-outline-variant hover:bg-surface shadow-elevation-3 duration-short ease-standard relative flex items-start gap-2 rounded-box border p-3.5 transition-transform-opacity active:scale-[0.99]"
                   >
                     <button
                       type="button"
@@ -717,7 +730,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                     </button>
                     <button
                       type="button"
-                      class="text-on-surface-variant hover:bg-surface-container hover:text-error duration-short ease-standard relative z-10 shrink-0 rounded-full p-1 opacity-0 transition-all group-hover:opacity-100"
+                      class="text-on-surface-variant hover:bg-surface-container hover:text-error duration-short ease-standard relative z-10 shrink-0 rounded-full p-1 opacity-0 transition-transform-opacity group-hover:opacity-100"
                       onclick={() => clearSingle(item.id)}
                       title={$t('shell.clearNotification')}
                       aria-label={$t('shell.clearNotification')}

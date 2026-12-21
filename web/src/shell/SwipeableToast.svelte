@@ -98,7 +98,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <div
   bind:this={rowRef}
   data-gesture-drag
-  class="touch-none {phase === 'dragging' ? '' : 'duration-medium ease-emphasized transition-all'}"
+  class="touch-none {phase === 'dragging'
+    ? ''
+    : 'duration-medium ease-emphasized transition-transform-opacity'}"
   style="transform: translate({offsetX}px, {offsetY}px); opacity: {phase === 'exiting-x' ||
   phase === 'exiting-y'
     ? 0

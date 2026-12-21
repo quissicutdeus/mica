@@ -39,7 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </script>
 
 <div
-  class="animate-in slide-in-from-top bg-surface-container border-outline-variant shadow-elevation-5 duration-medium ease-emphasized sticky top-0 z-20 space-y-3 border-b p-4 backdrop-blur-md"
+  class="animate-in slide-in-from-top bg-surface-container border-outline-variant shadow-elevation-5 duration-medium ease-emphasized sticky top-0 z-20 space-y-3 border-b p-4"
 >
   <div class="border-outline-variant flex items-center justify-between border-b pb-1">
     <h2 class="text-on-surface text-body-large">{$t('contacts.newContact')}</h2>

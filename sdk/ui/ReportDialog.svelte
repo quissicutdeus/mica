@@ -104,10 +104,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   };
 </script>
 
-<div
-  class="bg-scrim absolute inset-0 z-50 flex items-end backdrop-blur-sm"
-  transition:fade={{ duration: 150 }}
->
+<!-- The blur sits on its own layer that never animates, and only the plain `rgba` scrim and
+     the sheet fade — `ConfirmDialog` has why (MICA-456). -->
+<div class="absolute inset-0 z-50 flex items-end">
+  <div class="absolute inset-0 backdrop-blur-sm" aria-hidden="true"></div>
+  <div
+    class="bg-scrim absolute inset-0"
+    aria-hidden="true"
+    transition:fade={{ duration: 150 }}
+  ></div>
   <!-- A real dialog, and it has to be: this sheet covers the post it was opened from, and
        the post's own buttons stay in the tab order behind it. See `lib/focusTrap.ts`. -->
   <div
@@ -117,7 +122,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     aria-modal="true"
     aria-label={$t('ui.reportContent')}
     tabindex="-1"
-    class="bg-surface max-h-full w-full overflow-y-auto rounded-t-xl p-5 outline-none"
+    class="bg-surface relative max-h-full w-full overflow-y-auto rounded-t-xl p-5 outline-none"
+    transition:fade={{ duration: 150 }}
   >
     <h2 class="text-on-surface mb-1 text-lg font-bold">{$t('ui.reportContent')}</h2>
     <p class="text-on-surface-variant text-body-medium mb-4">

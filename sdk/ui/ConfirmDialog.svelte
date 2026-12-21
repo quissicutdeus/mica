@@ -59,10 +59,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   });
 </script>
 
-<div
-  class="bg-scrim absolute inset-0 z-50 flex items-center justify-center p-6 backdrop-blur-sm"
-  transition:fade
->
+<!-- Three layers so the fade never touches the blur (MICA-456). A `backdrop-filter` on an
+     element whose opacity animates re-blurs whatever is behind it on every frame; here the
+     blur sits still from the first frame to the last, and only the plain `rgba` scrim and
+     the card fade. The outro keeps the whole block in the DOM until both fades finish, so
+     the blur leaves with them rather than before. -->
+<div class="absolute inset-0 z-50 flex items-center justify-center p-6">
+  <div class="absolute inset-0 backdrop-blur-sm" aria-hidden="true"></div>
+  <div class="bg-scrim absolute inset-0" aria-hidden="true" transition:fade></div>
   <div
     bind:this={dialogRef}
     use:focusTrap
@@ -70,7 +74,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     aria-modal="true"
     aria-label={title}
     tabindex="-1"
-    class="bg-surface-container shadow-elevation-5 w-full rounded-box p-6 outline-none"
+    class="bg-surface-container shadow-elevation-5 relative w-full rounded-box p-6 outline-none"
+    transition:fade
   >
     <h2 class="text-on-surface mb-2 text-xl font-bold">{title}</h2>
     <p class="text-on-surface-variant mb-6">{message}</p>

@@ -64,6 +64,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      the `-translate-x-1/2` that centers this pill and jerk it half its own width to the
      right at the exact moment the player is aiming at it.
 
+     And the swap is instant: `transition-transform-opacity`, not `transition-all`, which
+     faded the two colours by repainting the pill on every frame of the change (MICA-456).
+
      No `pointer-events-none`, unlike `DragGhost.svelte` directly below it: that is exactly
      what keeps the ghost *out* of `elementsFromPoint`, and this pill has to be found by
      that same hit test (`data-drop-remove`) or the drop can never resolve here. It cannot
@@ -74,7 +77,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     bind:this={element}
     data-drop-remove
     data-testid="remove-drop-target"
-    class="duration-short ease-standard absolute top-10 left-1/2 z-65 flex -translate-x-1/2 items-center gap-2 rounded-box px-4 py-2 whitespace-nowrap shadow-elevation-3 transition-all select-none"
+    class="duration-short ease-standard absolute top-10 left-1/2 z-65 flex -translate-x-1/2 items-center gap-2 rounded-box px-4 py-2 whitespace-nowrap shadow-elevation-3 transition-transform-opacity select-none"
     class:bg-error={armed}
     class:text-on-error={armed}
     class:bg-surface-container-highest={!armed}

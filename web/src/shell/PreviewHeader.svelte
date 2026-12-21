@@ -66,7 +66,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <div class="pointer-events-none fixed inset-x-0 top-0 z-[9998] flex p-3">
   <nav
     aria-label={$t('shell.previewNav', { os: OS_NAME })}
-    class="bg-surface-container shadow-elevation-3 pointer-events-auto flex items-center gap-1 rounded-box p-1.5 backdrop-blur-md"
+    class="bg-surface-container shadow-elevation-3 pointer-events-auto flex items-center gap-1 rounded-box p-1.5"
   >
     <!-- The mark. A rounded tile with the family letter, the same shape an app icon
          takes, so it reads as this product rather than as browser furniture. The letter

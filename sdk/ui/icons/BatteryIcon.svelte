@@ -12,7 +12,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   let { class: className = 'size-icon-sm', charge }: Props = $props();
 
   let fillColor = $derived(charge <= 20 ? 'var(--color-error)' : 'var(--color-on-surface)');
-  let fillWidth = $derived(Math.max(1.5, (Math.min(100, Math.max(0, charge)) / 100) * 15));
+  /**
+   * The fill is drawn full width and scaled from its left edge, so a change in charge
+   * animates a transform rather than `width`, which relayouts every frame (MICA-456).
+   */
+  const FULL = 15;
+  let fillScale = $derived(Math.max(1.5, (Math.min(100, Math.max(0, charge)) / 100) * FULL) / FULL);
 </script>
 
 <svg xmlns="http://www.w3.org/2000/svg" class={className} viewBox="0 0 24 12" fill="none">
@@ -29,10 +34,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   <rect
     x="3"
     y="3"
-    width={fillWidth}
+    width={FULL}
     height="6"
     rx="1"
     fill={fillColor}
-    style="transition: width 0.2s ease, fill 0.2s ease;"
+    style="transform: scaleX({fillScale}); transform-box: fill-box; transform-origin: left center; transition: transform 0.2s ease;"
   />
 </svg>
