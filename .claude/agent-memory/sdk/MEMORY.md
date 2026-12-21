@@ -57,6 +57,7 @@ in its own file and gets a line here.
   callers, three Store entries, changelog gate passes by accident (MICA-433)
 - [A `Pick` parameter rejects an inline literal](narrowing-a-parameter-trips-excess-property.md)
 - [Checker union order is not stable text](checker-union-order-is-not-stable.md)
-- [Duration classes lose to `.transition-*`](duration-utilities-lose-to-transition.md)
-  — cascade order makes 150ms win; blur on a surface token is invisible
-  (MICA-456)
+- [Timing classes sort after `.transition*`](duration-utilities-lose-to-transition.md)
+  — MICA-509; JS fallback timers in web/src are coupled to the durations
+- [Minifier keeps the last of a prefix pair](minifier-keeps-last-of-a-prefix-pair.md)
+  — prefixed first; only a build shows it; lightningcss via vite (MICA-510)

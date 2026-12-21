@@ -75,29 +75,34 @@
 .aspect-video {
   aspect-ratio: 16 / 9;
 }
+/* Prefixed first, unprefixed last, in every `backdrop-blur*` block: the reverse looks
+   natural and renders no blur at all (MICA-510). The build's minifier merges the pair
+   into one declaration and keeps whichever is written last, so unprefixed-first ships
+   only `-webkit-backdrop-filter`, which Chromium does not apply. Unprefixed is what CEF
+   103 reads. `sdk/backdropFilter.test.ts` runs this file through the same minifier. */
 .backdrop-blur {
-  backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 .backdrop-blur-2xl {
-  backdrop-filter: blur(40px);
   -webkit-backdrop-filter: blur(40px);
+  backdrop-filter: blur(40px);
 }
 .backdrop-blur-3xl {
-  backdrop-filter: blur(64px);
   -webkit-backdrop-filter: blur(64px);
+  backdrop-filter: blur(64px);
 }
 .backdrop-blur-lg {
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 .backdrop-blur-md {
-  backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 .backdrop-blur-sm {
-  backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 .bg-amber-600 {
   background-color: #d97706;

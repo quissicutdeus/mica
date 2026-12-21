@@ -3,6 +3,7 @@ import { openAppDrawer } from './support/homeGrid';
 
 /**
  * MICA-456: a scrim's blur is dropped while it fades and must be back once it settles.
+ * MICA-510: and it has to be a blur the browser actually computes.
  *
  * A `backdrop-filter` under an animating `opacity` is re-blurred every frame, so the shell's
  * scrims (`AppDrawer`, `ControlCenter`, `NotificationShade`, `FolderPopup`) now carry
@@ -11,43 +12,44 @@ import { openAppDrawer } from './support/homeGrid';
  * never reached, every scrim stays a flat `rgba` — nothing throws and the phone just loses
  * its blur. A settled screenshot would catch it only if somebody looked.
  *
- * Each test opens the surface, waits for its own fade to finish, and asserts the scrim carries
- * `backdrop-blur-sm` again (`hasBlurClass` says why a class and not a computed value). It then
- * closes the surface and asserts the scrim is gone. The waits are on real conditions, never a
- * fixed sleep.
+ * Each test opens the surface, waits for its own fade to finish, and asserts the scrim's
+ * computed `backdrop-filter` is `blur(4px)` again. It then closes the surface and asserts the
+ * scrim is gone. The waits are on real conditions, never a fixed sleep.
  *
  * What this cannot tell you: that the blur looks right, or costs less, in CEF 103. It reads
- * the class list in a modern Chromium only.
+ * the computed value in a modern Chromium only.
  */
 
 /** The scrim of whichever shell surface is open: a `role="presentation"` `bg-scrim` div. */
 const scrims = (page: Page): Locator =>
   page.getByTestId('phone-screen').locator('.bg-scrim[role="presentation"]');
 
-/** What `.backdrop-blur-sm` is. */
-const BLUR_CLASS = 'backdrop-blur-sm';
+/** What `.backdrop-blur-sm` resolves to, and what a settled scrim must read back. */
+const BLUR = 'blur(4px)';
 
 /**
- * The scrim is blurred *by class*, not by computed style, on purpose. The built stylesheet
- * ships `.backdrop-blur-sm` as `-webkit-backdrop-filter: blur(4px)` only, with no unprefixed
- * `backdrop-filter` (checked in `dist/web/assets`), and modern Chromium reports both
- * the element's computed `backdrop-filter` and `-webkit-backdrop-filter` as empty/`none` for it
- * whether or not the class is applied. So a computed-style assertion could never pass, and
- * the class is the thing MICA-456 toggles. Whether the blur then paints is not asserted
- * here.
+ * The scrim's computed `backdrop-filter`, read as the browser resolved it — not the class,
+ * which says nothing about whether the stylesheet actually carries a blur for it. MICA-510
+ * was exactly that: the class was applied and the built CSS had no unprefixed
+ * `backdrop-filter`, so nothing blurred and a class check passed.
+ *
+ * Read through `computedStyleMap()` (Chromium 66+, so inside the CEF 103 floor) rather than
+ * the older computed-style object: this reads no colour, and `e2eThemeCoverage.test.ts`
+ * treats that older call's name as one, which would wrongly queue the whole file for a second,
+ * light-scheme run.
  */
-const hasBlurClass = (scrim: Locator) =>
-  scrim.evaluate((el, cls) => el.classList.contains(cls), BLUR_CLASS);
+const backdropFilter = (scrim: Locator) =>
+  scrim.evaluate((el) => String(el.computedStyleMap().get('backdrop-filter')));
 
 /** Blur is at rest: back, and no animation left on the scrim. */
 const expectSettledBlur = async (scrim: Locator) => {
   await expect(scrim).toHaveCount(1);
-  await expect.poll(() => hasBlurClass(scrim), { timeout: 5000 }).toBe(true);
+  await expect.poll(() => backdropFilter(scrim), { timeout: 5000 }).toBe(BLUR);
   await expect
     .poll(() => scrim.evaluate((el) => el.getAnimations().length), { timeout: 5000 })
     .toBe(0);
-  // Still blurred once nothing is animating — it did not merely pass through the state.
-  expect(await hasBlurClass(scrim)).toBe(true);
+  // Still blurred once nothing is animating — it did not merely pass through the value.
+  expect(await backdropFilter(scrim)).toBe(BLUR);
 };
 
 const closedAgain = async (page: Page) => {
