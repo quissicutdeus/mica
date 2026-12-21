@@ -66,19 +66,23 @@ guaranteed cold either: a cold local run is the tiebreak.
 
 ## Prove a check fires
 
-Break the code with the Edit tool, run the gate as its own Bash call with
-literal paths, restore with Edit, then rerun the real gate. A one-liner that
-rewrites a file through a shell variable is refused by the worktree guard and
-proves nothing.
+**If you are a teammate in the shared main checkout, never break a file there to
+prove a check — not for a second, not with a backup to restore from.** On
+2026-12-21 two lanes did exactly that within an hour, each after reading this
+section, and each time a sibling's gate caught the broken file and reported a
+failure that was not there. Siblings build and run gates against that tree while
+your break is live: on 2026-12-20 a deliberate break in
+`server/lib/moderation.ts` sat under another lane's `test:endpoints` for 40
+seconds, and a verify read a lane's broken store as five failures. Make your own
+worktree under `.claude/worktrees/<callsign>-<topic>`, with its own
+`pnpm install --frozen-lockfile --offline`, copy in the files you need, break
+and restore there, and remove it when you are done. Stop only processes you
+started, by PID: a `pkill -f` pattern also kills a sibling's run.
 
-**In the shared main checkout, never break a file to prove a check.** Siblings
-build and run gates against that tree while your break is live: on 2026-12-20 a
-deliberate break in `server/lib/moderation.ts` sat under another lane's
-`test:endpoints` for 40 seconds, and a verify read a lane's broken store as five
-failures. Make your own worktree under `.claude/worktrees/<callsign>-<topic>`,
-with its own `pnpm install --frozen-lockfile --offline`, copy in the files you
-need, break and restore there, and remove it when you are done. Stop only
-processes you started, by PID: a `pkill -f` pattern also kills a sibling's run.
+Inside that worktree, or in a worktree lane's own tree: break the code with the
+Edit tool, run the gate as its own Bash call with literal paths, restore with
+Edit, then rerun the real gate. A one-liner that rewrites a file through a shell
+variable is refused by the worktree guard and proves nothing.
 
 ## Find the e2e spec before you say there is none
 
