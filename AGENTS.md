@@ -270,11 +270,14 @@ reading a ticket, commit-message shape, PR body, filing a backlog item.
 | `web/`                      | **7.1** + **6**     | `svelte-check` on 7.1; `tsconfig.node.json` on 6 |
 | `sdk/`                      | **7.1** + **6**     | `svelte-check` whole; root `tsc` over pure core  |
 
-Deliberate: `svelte-check` reaches 7.1's native API through the
-`@typescript/native` alias (`--tsgo-experimental-api`; never plain `--tsgo`) and
-needs TS 6 beside it, as does `typescript-eslint`. A bare `tsc` in `web/` or
-`sdk/` is that 7.1 alias, not TS 6. Do not "align" the versions (§2.6): TS 6
-stays until `typescript-eslint` runs without it.
+Deliberate: `svelte-check` reaches 7.1 through the `@typescript/native` alias
+with plain `--tsgo`, which sees `.svelte` files only through the
+`contentMappers` entry for `@sveltejs/ts-content-mapper` in
+`web/tsconfig.app.json` and `sdk/tsconfig.json` — remove it and the check fails
+rather than passing empty (MICA-515). TS 6 stays for `typescript-eslint` and
+`web/`'s Vite configs. A bare `tsc` in `web/` or `sdk/` is that 7.1 alias, not
+TS 6. Do not "align" the versions (§2.6): TS 6 stays until `typescript-eslint`
+runs without it.
 
 - **Run `pnpm typecheck`, never `typecheck:web` alone.** The targets run
   different compilers, so one proves nothing about another.

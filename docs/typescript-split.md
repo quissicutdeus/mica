@@ -14,25 +14,30 @@ everything.
 
 Deliberate, not drift. `web/` and `sdk/` each carry two installs in their
 `package.json`: `@typescript/native` (an alias for `typescript@7.1.2`), which
-`svelte-check --tsgo-experimental-api` checks with, and `typescript` `~6.0.3`.
-It is dev tooling and ships to nobody. The add-on template
-(`tools/addon-template/package.json`) stays on TS 6 with no flag, so add-on
-authors are not handed a second compiler.
+`svelte-check --tsgo` checks with, and `typescript` `~6.0.3`. It is dev tooling
+and ships to nobody. The add-on template (`tools/addon-template/package.json`)
+stays on TS 6 with no flag, so add-on authors are not handed a second compiler.
 
 - **Do not "align" the versions**, and do not remove TS 6 as a leftover.
-  `svelte-check`'s tsgo modes want 6 and 7 side by side, `typescript-eslint`
-  caps its peer below 6.1, and `web/`'s `tsconfig.node.json` step (the two Vite
-  configs) stays on 6. 7.1's bare `typescript` import returns only a version
-  string; its API lives under `typescript/sync`, `typescript/async` and friends.
+  `typescript-eslint` caps its peer below 6.1, and `web/`'s `tsconfig.node.json`
+  step (the two Vite configs) stays on 6. 7.1's bare `typescript` import returns
+  only a version string; its API lives under `typescript/sync`,
+  `typescript/async` and friends.
 - **A bare `tsc` in `web/` or `sdk/` is 7.1, not 6.** The alias ships its own
   `tsc` bin and it wins `node_modules/.bin/tsc`, while `require('typescript')`
   still answers 6.0. That is why `web/package.json`'s `check` script spells out
   `node node_modules/typescript/bin/tsc`: shortened to `tsc`, the step changes
   compiler without saying so.
-- **The flag is `--tsgo-experimental-api`, never plain `--tsgo`.** `--tsgo`
-  never loads a `.svelte` file outside the package, so every `@mica/sdk`
-  component `web/` renders goes through the ambient shim with its props
-  unchecked: a pass that checked nothing.
+- **Plain `--tsgo` checks Svelte only through the content mapper.** The
+  top-level `contentMappers` entry for `@sveltejs/ts-content-mapper` in
+  `web/tsconfig.app.json` and `sdk/tsconfig.json` is what puts `.svelte` files
+  in the program. Without it `--tsgo` puts none there and every `@mica/sdk`
+  component `web/` renders goes through the ambient shim, props unchecked; on
+  4.8.1 it now fails ("No Svelte file is part of the TypeScript program") rather
+  than passing empty, but do not remove the entry to "simplify" the config. With
+  the entry present, the old `--tsgo-experimental-api` flag refuses to run, so
+  there is no rollback by flag alone. `--tsgo` caches build info in each
+  package's `node_modules/.svelte-check/ts7/`.
 - **`sdk/`'s non-Svelte `.ts` files are _also_ checked by root's TS 7.1**
   (`sdk/tsconfig.tsc.json`, run by `typecheck:sdk` — MICA-184). Additive, not a
   partition: `svelte-check` still covers the package whole, so a file leaving
@@ -65,7 +70,7 @@ message TS 6 gives, and the check ran about twice as fast; the wrong prop was
 caught again on 4.7.8 as shipped. An earlier trial on 2026-10-28, with
 `svelte-check` 4.7.7, found `--tsgo-experimental-api` crashing on start and
 `--tsgo` skipping `.svelte` files outside the package, which is why the latter
-is not used.
+was not used until MICA-515 gave it a content mapper.
 
 7.1 is stable, and since MICA-493 (2026-12-21) every TS 7 here is 7.1.2, so root
 and Svelte run one compiler. Renovate now moves the alias too: its `<7` hold
@@ -86,8 +91,9 @@ puts no `.svelte` file in the program, fails in under a second, and misses all
 three planted errors above. It needs a `contentMappers` entry for
 `@sveltejs/ts-content-mapper` in the tsconfig. With one, it caught all three at
 the same line and message and ran about 15% faster, but the old flag then
-refuses to run, and the mapper's `svelte2tsx` still loads TS 6. Until that is
-adopted, the rule above stands. Once all three hold, TS 6 and the
-`@typescript/native` alias go, and this file goes with AGENTS.md §3. Root's
-`typescript-ast-parser` alias, which is TS 6 for the scripts and tests that walk
-an AST, has to move to the new API first.
+refuses to run. It was adopted the same day; the bullet above is the rule that
+came out of it. `svelte-check`'s help says the 7.1 path needs no TS 6, but
+nothing here has run it without TS 6 installed. Once `typescript-eslint` holds
+too, TS 6 and the `@typescript/native` alias go, and this file goes with
+AGENTS.md §3. Root's `typescript-ast-parser` alias, which is TS 6 for the
+scripts and tests that walk an AST, has to move to the new API first.

@@ -56,11 +56,13 @@ on `no-unnecessary-type-assertion`. Run the one for every directory you touched.
 
 ## A warm typecheck can lie after a `.d.ts` change
 
-TS 7 caches in `node_modules/.tmp/*.tsbuildinfo`, and after a global declaration
-file is added or edited a warm `tsc` has reported both stale errors and a false
-pass (MICA-237). Delete the target's `.tsbuildinfo`, or pass
-`--incremental false`, before the typecheck you report whenever your change
-touches a `.d.ts`. CI has no cache, so CI is right when the two disagree.
+TS 7 caches in `node_modules/.tmp/*.tsbuildinfo`, and `svelte-check --tsgo` in
+`web/` and `sdk/`'s `node_modules/.svelte-check/ts7/` (MICA-515). After a global
+declaration file is added or edited, a warm `tsc` has reported both stale errors
+and a false pass (MICA-237). Delete both caches, or pass `--incremental false`,
+before the typecheck you report whenever your change touches a `.d.ts`. CI's
+verify job restores a `**/*.tsbuildinfo` cache from earlier runs, so it is not
+guaranteed cold either: a cold local run is the tiebreak.
 
 ## Prove a check fires
 

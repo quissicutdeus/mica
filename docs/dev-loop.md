@@ -366,10 +366,14 @@ errors the new file fixed and to pass with a declaration deleted. Delete the
 build info before a typecheck you are going to report on:
 
 ```sh
-rm -f node_modules/.tmp/*.tsbuildinfo && pnpm typecheck
+rm -rf node_modules/.tmp/*.tsbuildinfo web/node_modules/.svelte-check sdk/node_modules/.svelte-check && pnpm typecheck
 ```
 
-CI checks out fresh, so it never sees this; only a local run can.
+`svelte-check --tsgo` keeps its own build info in each package's
+`node_modules/.svelte-check/ts7/` since MICA-515, hence the second and third
+paths. CI's verify job restores a `**/*.tsbuildinfo` cache across commits
+(`build-test.yml`), so it is not guaranteed cold either; a cold local run is the
+tiebreak.
 
 ## Playwright's per-test timeout, and its escape hatch
 
