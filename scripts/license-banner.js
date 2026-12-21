@@ -45,6 +45,9 @@
 export const LICENSE_BANNER =
   '/*! micaOS | Copyright (C) 2026 quissicutdeus | AGPL-3.0-or-later | https://github.com/quissicutdeus/mica */';
 
+/** Lines `licenseBanner()` adds above a chunk: the banner itself is one line plus its newline. */
+const BANNER_LINES = `${LICENSE_BANNER}\n`.split('\n').length - 1;
+
 /**
  * Prepend the banner to every emitted JavaScript chunk.
  *
@@ -74,8 +77,41 @@ export function licenseBanner() {
           if (chunk.type !== 'chunk') continue;
           if (chunk.code.startsWith(LICENSE_BANNER)) continue;
           chunk.code = `${LICENSE_BANNER}\n${chunk.code}`;
+          shiftSourcemap(chunk, bundle);
         }
       }
     }
   };
+}
+
+/**
+ * Keep a chunk's source map in step with the banner line just prepended to its code.
+ *
+ * MICA-455. A map says "generated line N maps to source line M", and the banner pushed every
+ * generated line down by one while the map still described the file without it, so each
+ * breakpoint and stack frame landed a line above where it belonged. Source maps separate
+ * generated lines with `;`, so one `;` in front of `mappings` is exactly one empty line.
+ *
+ * Two places can hold the map, and which one is real depends on the bundler. Rollup keeps
+ * only `chunk.map` here and serialises it after this hook. Rolldown, which Vite 8 bundles,
+ * has already written the `.map` file into the bundle as an asset by the time this runs, and
+ * that asset, not `chunk.map`, is what lands on disk: patching `chunk.map` alone changed
+ * nothing in the emitted file. So both are patched, and a chunk with no map (the default;
+ * `build.sourcemap` is off) is left alone.
+ */
+function shiftSourcemap(chunk, bundle) {
+  const prefix = ';'.repeat(BANNER_LINES);
+
+  if (chunk.map && typeof chunk.map.mappings === 'string') {
+    chunk.map.mappings = prefix + chunk.map.mappings;
+  }
+
+  const asset = bundle[chunk.sourcemapFileName ?? `${chunk.fileName}.map`];
+  if (asset?.type !== 'asset') return;
+  const text =
+    typeof asset.source === 'string' ? asset.source : Buffer.from(asset.source).toString('utf8');
+  const map = JSON.parse(text);
+  if (typeof map.mappings !== 'string') return;
+  map.mappings = prefix + map.mappings;
+  asset.source = JSON.stringify(map);
 }
