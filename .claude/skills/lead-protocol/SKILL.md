@@ -201,6 +201,12 @@ message reads as something to answer instead of something to execute.
 - **Check the tree before believing a notice.** Idle notices arrive late and out
   of order, often describing work already committed, or predating the message
   you just sent.
+- **An idle notice is never news, and never goes to the owner** (2026-12-21).
+  The harness queues one each time a lane goes idle and delivers it whenever the
+  lead next reads its mailbox, sometimes hours later and after the lane was
+  stopped. Act only on a lane's `SendMessage` report. The one exception is a
+  lane silent well past its expected time: then check the tree and message the
+  lane, and report what the tree shows, not the notice.
 - **Diff each lane commit for scope.** A lane once ran a spelling pass "per your
   mid-task correction" that nobody sent; another reported a commit holding
   eleven files it never staged.
@@ -319,6 +325,8 @@ message reads as something to answer instead of something to execute.
 - **Keep a writing lane, and its worktree, until its ticket lands.** A stopped
   teammate cannot be resumed by `SendMessage`, and a lane whose worktree was
   removed cannot continue; fixes found in review then fall to the lead.
+- **Stop a writing lane as soon as its last ticket is committed**, not at the
+  end of the wave. A live idle lane keeps adding idle notices to the queue.
 - Run `ListAgents` before telling the owner a wave is done.
 - Remove a lane worktree, then delete both its ticket branch and the
   `worktree-agent-*` branch, which survives the worktree.
