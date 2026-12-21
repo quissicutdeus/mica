@@ -9,7 +9,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import esbuild from 'esbuild';
 import mysql from 'mysql2/promise';
-import { IMAGE, openDatabase, step } from './lib/mariadb-harness.js';
+import { IMAGE, ensureStrictSqlMode, openDatabase, step } from './lib/mariadb-harness.js';
+import { connectAsOxmysql, createOxmysql } from './lib/oxmysql-shim.js';
 import {
   assertNoRecordedWarningFailures,
   assertNoWarnings,
@@ -128,6 +129,10 @@ const RECREATE_NUMBER_CHECKS = 1;
  * checks and the import, counted as RECREATE_CHECKS counts it.
  */
 const STANDALONE_RECREATE_CHECKS = 9;
+/** MICA-519: per source, the import, the zones, the write, and every re-timed instant kept. */
+const IMPORT_SKEW_CHECKS = 4;
+/** MICA-519: qb-phone's JSON stamps, the import, the zones, the write, and each stamp's landing. */
+const QB_STAMP_CHECKS = 4;
 /**
  * MICA-430: an edit keeps what it replaced, on each shape — one version and only when the edit
  * applies (another owner, a takedown, and a takedown that lands while the edit waits on the row
@@ -161,6 +166,8 @@ const MINIMUM_CHECKS =
   LINE_CHECKS * 2 +
   IMPORT_CHECKS * 3 * 2 +
   IMPORT_QB_CHECKS * 2 +
+  IMPORT_SKEW_CHECKS * 4 +
+  QB_STAMP_CHECKS +
   RETENTION_CHECKS * 2 +
   EVIDENCE_CHECKS * 3 +
   HOSTED_CHECKS * 2;
@@ -3344,6 +3351,221 @@ const runStandaloneRecreatedVariant = async ({ connection, privacy, hooks }) => 
 };
 
 /**
+ * MICA-519: an import keeps each source time's instant, whatever zones the MariaDB session and the
+ * FXServer process are on. Run through `scripts/lib/oxmysql-shim.js` rather than this file's own
+ * stand-in, because the skew lives in oxmysql's codec: its `typeCast` reads a TIMESTAMP as the
+ * session's wall time parsed in the process's zone, and a `Date` bound to a statement is written
+ * as the process's wall time (`Database.crossable`), which the session then reads in its own. The
+ * session is on Europe/Berlin and the process on America/New_York, and the times sit in Berlin's
+ * fall-back hour, where two instants an hour apart share one wall time.
+ *
+ * Four column shapes, on lb-phone's messages from the shipped fixture: its own TIMESTAMP,
+ * which oxmysql's `typeCast` skews on the read as well; the same spelled `TimeStamp`, which
+ * must still be found as one; and a fork's BIGINT of epoch seconds and of epoch milliseconds, which read true and are skewed only on the write. Each runs in its own
+ * database, with two messages re-timed by instant into the fall-back hour and one to the first
+ * instant after the spring-forward gap, and a photo (`mica_media`) and a post (`mica_blabber`) in
+ * the fall-back hour: the three tables an import binds a time into.
+ */
+const SKEW_SESSION_ZONE = 'Europe/Berlin';
+const SKEW_PROCESS_ZONE = 'America/New_York';
+
+const runImportSkewVariant = async ({ connection, dbConfig, modules, column }) => {
+  const FALL_CEST = Date.UTC(2026, 9, 25, 0, 30);
+  const FALL_CET = Date.UTC(2026, 9, 25, 1, 30);
+  // The first instant after Berlin's spring-forward gap: 03:00 CEST, where 02:00-02:59 never was.
+  const SPRING = Date.UTC(2026, 2, 29, 1, 0);
+  const epoch = column === 'epoch' || column === 'epochMs';
+  // The fork that spells the column in another case: still a TIMESTAMP, still read as one.
+  const spelled = column === 'TimeStamp' ? 'TimeStamp' : 'timestamp';
+  const label = `lb-phone's ${column} times imported across two DST zones`;
+  const database = await seedFrameworkAndMica({
+    connection,
+    schemaFile: 'mica.sql',
+    hasPlayers: true,
+    suffix: `skew_${column === 'TimeStamp' ? 'case' : column.toLowerCase()}`
+  });
+  modules.__setResourceLookup(FRAMEWORK.qb);
+  const q = async (sql, params = []) => (await connection.query(sql, params))[0];
+  await connection.query(
+    fs
+      .readFileSync(path.join(root, 'scripts/fixtures/import/lb-phone.sql'), 'utf8')
+      .replaceAll('{{OWNER_A}}', 'CIT_A')
+      .replaceAll('{{OWNER_B}}', 'CIT_B')
+  );
+
+  step(`${label} — three messages, a photo and a post re-timed by instant`);
+  const DRIFT = ['555-0001', 'https://cdn.example.com/lb/drift.mp4'];
+  const retimed = [
+    { table: 'phone_message_messages', target: 'mica_messages', id: ['lbmsg-1'], at: FALL_CET },
+    { table: 'phone_message_messages', target: 'mica_messages', id: ['lbmsg-3'], at: FALL_CEST },
+    { table: 'phone_message_messages', target: 'mica_messages', id: ['lbmsg-2'], at: SPRING },
+    { table: 'phone_photos', target: 'mica_media', id: DRIFT, at: FALL_CEST },
+    { table: 'phone_twitter_tweets', target: 'mica_blabber', id: ['lbtw-1'], at: FALL_CET }
+  ];
+  const whereOf = (table) =>
+    table === 'phone_photos' ? '`phone_number` = ? AND `link` = ?' : '`id` = ?';
+  await q("SET time_zone = '+00:00'");
+  try {
+    if (column === 'TimeStamp') {
+      for (const table of new Set(retimed.map((r) => r.table))) {
+        await q(
+          `ALTER TABLE \`${table}\` CHANGE \`timestamp\` \`TimeStamp\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`
+        );
+      }
+    }
+    if (epoch) {
+      // A fork's shape: the same column, as epoch seconds or ms, every row keeping its instant.
+      for (const table of new Set(retimed.map((r) => r.table))) {
+        await q(`ALTER TABLE \`${table}\` ADD COLUMN \`epoch\` BIGINT NULL`);
+        await q(
+          `UPDATE \`${table}\` SET \`epoch\` = UNIX_TIMESTAMP(\`timestamp\`)${column === 'epochMs' ? ' * 1000' : ''}`
+        );
+        await q(`ALTER TABLE \`${table}\` DROP COLUMN \`timestamp\``);
+        await q(
+          `ALTER TABLE \`${table}\` CHANGE \`epoch\` \`timestamp\` BIGINT NOT NULL DEFAULT 0`
+        );
+      }
+    }
+    for (const { table, id, at } of retimed) {
+      const changed = await q(
+        `UPDATE \`${table}\` SET \`${spelled}\` = ${epoch ? '?' : 'FROM_UNIXTIME(?)'} WHERE ${whereOf(table)}`,
+        [column === 'epochMs' ? at : at / 1000, ...id]
+      );
+      if (changed.affectedRows !== 1) throw new Error(`re-timing ${table} ${id} changed nothing`);
+    }
+  } finally {
+    await q('SET time_zone = DEFAULT');
+  }
+
+  const ox = await connectAsOxmysql(dbConfig, database);
+  const previousExports = globalThis.exports;
+  const processZone = process.env.TZ;
+  try {
+    await ensureStrictSqlMode(ox, `the oxmysql session under test (${label})`);
+    await ox.query('SET time_zone = ?', [SKEW_SESSION_ZONE]);
+    process.env.TZ = SKEW_PROCESS_ZONE;
+    const [[zones]] = await ox.query(
+      "SELECT @@session.time_zone AS tz, DATE_FORMAT(FROM_UNIXTIME(?), '%H:%i') AS cest, " +
+        "DATE_FORMAT(FROM_UNIXTIME(?), '%H:%i') AS cet",
+      [FALL_CEST / 1000, FALL_CET / 1000]
+    );
+    check(
+      `${label}: the session is on ${SKEW_SESSION_ZONE} and the process on ${SKEW_PROCESS_ZONE}, and both instants read 02:30`,
+      [zones.tz, Intl.DateTimeFormat().resolvedOptions().timeZone, zones.cest, zones.cet],
+      [SKEW_SESSION_ZONE, SKEW_PROCESS_ZONE, '02:30', '02:30']
+    );
+
+    const shim = createOxmysql(ox);
+    const exportsFn = function () {};
+    exportsFn.oxmysql = shim.oxmysql;
+    globalThis.exports = exportsFn;
+
+    step(`${label} — --apply, through oxmysql's codec`);
+    const report = await modules.runImport('lb-phone', { apply: true });
+    const messages = report.tables.find((t) => t.table === 'phone_message_messages');
+    check(`${label}: the import wrote messages`, (messages?.written ?? 0) > 0, true);
+  } finally {
+    globalThis.exports = previousExports;
+    if (processZone === undefined) delete process.env.TZ;
+    else process.env.TZ = processZone;
+    await ox.end();
+  }
+
+  // Read by instant straight from MariaDB, never through the codec under test: each re-timed
+  // message by the ledger row the import wrote for it, and the window for anything beside them.
+  const kept = [];
+  for (const { table, target, id } of retimed) {
+    const [row] = await q(
+      'SELECT CAST(UNIX_TIMESTAMP(t.created_at) * 1000 AS SIGNED) AS at FROM mica_import_ledger l ' +
+        `JOIN \`${target}\` t ON t.id = l.target_id WHERE l.source = 'lb-phone' ` +
+        'AND l.source_table = ? AND l.target_table = ? AND l.source_key = ?',
+      [table, target, id.join('|')]
+    );
+    kept.push(row ? Number(row.at) : `no ${target} ledger row for ${id.join('|')}`);
+  }
+  const window = await q(
+    'SELECT CAST(UNIX_TIMESTAMP(created_at) * 1000 AS SIGNED) AS at FROM mica_messages ' +
+      'WHERE created_at BETWEEN FROM_UNIXTIME(?) AND FROM_UNIXTIME(?) ORDER BY at',
+    [(FALL_CEST - 86_400_000) / 1000, (FALL_CET + 86_400_000) / 1000]
+  );
+  check(
+    `${label}: each re-timed message, photo and post keeps its own instant, and no message lands beside them`,
+    [kept, window.map((r) => Number(r.at))],
+    [retimed.map((r) => r.at), [FALL_CEST, FALL_CET]]
+  );
+  modules.__setResourceLookup();
+};
+
+/**
+ * MICA-519: qb-phone's history stamps keep the landing they had before it. A stamp is
+ * `D-M-YYYY` and `HH:MM` with no zone, written by qb's `os.date`; before MICA-519 it reached
+ * MariaDB as that wall time and the session read it in its own zone, so it is asserted as that
+ * wall time on Europe/Berlin, the session's zone here — never the process's, which is
+ * America/New_York and two hours away on these dates. Read by instant, straight from MariaDB.
+ */
+const runQbStampVariant = async ({ connection, dbConfig, modules }) => {
+  const label = "qb-phone's history stamps imported across two DST zones";
+  const database = await seedFrameworkAndMica({
+    connection,
+    schemaFile: 'mica.sql',
+    hasPlayers: true,
+    suffix: 'skew_qbstamp'
+  });
+  modules.__setResourceLookup(FRAMEWORK.qb);
+  const q = async (sql, params = []) => (await connection.query(sql, params))[0];
+  await connection.query(
+    fs
+      .readFileSync(path.join(root, 'scripts/fixtures/import/qb-phone.sql'), 'utf8')
+      .replaceAll('{{OWNER_A}}', 'CIT_A')
+      .replaceAll('{{OWNER_B}}', 'CIT_B')
+  );
+
+  const ox = await connectAsOxmysql(dbConfig, database);
+  const previousExports = globalThis.exports;
+  const processZone = process.env.TZ;
+  try {
+    await ensureStrictSqlMode(ox, `the oxmysql session under test (${label})`);
+    await ox.query('SET time_zone = ?', [SKEW_SESSION_ZONE]);
+    process.env.TZ = SKEW_PROCESS_ZONE;
+    const [[zones]] = await ox.query('SELECT @@session.time_zone AS tz');
+    check(
+      `${label}: the session is on ${SKEW_SESSION_ZONE} and the process on ${SKEW_PROCESS_ZONE}`,
+      [zones.tz, Intl.DateTimeFormat().resolvedOptions().timeZone],
+      [SKEW_SESSION_ZONE, SKEW_PROCESS_ZONE]
+    );
+    const shim = createOxmysql(ox);
+    const exportsFn = function () {};
+    exportsFn.oxmysql = shim.oxmysql;
+    globalThis.exports = exportsFn;
+
+    step(`${label} — --apply, through oxmysql's codec`);
+    const report = await modules.runImport('qb-phone', { apply: true });
+    const messages = report.tables.find((t) => t.table === 'phone_messages');
+    check(`${label}: the import wrote messages`, (messages?.written ?? 0) > 0, true);
+  } finally {
+    globalThis.exports = previousExports;
+    if (processZone === undefined) delete process.env.TZ;
+    else process.env.TZ = processZone;
+    await ox.end();
+  }
+
+  // Every stamp the import brings across, as Berlin wall time (CEST, UTC+2): A and B's thread.
+  // The text to 555-0199 and the ghost's are not imported (no character holds either number).
+  const berlin = (day, hh, mm) => Date.UTC(2026, 8, day, hh - 2, mm);
+  const landed = await q(
+    'SELECT DISTINCT CAST(UNIX_TIMESTAMP(created_at) * 1000 AS SIGNED) AS at, ' +
+      'CAST(UNIX_TIMESTAMP(updated_at) * 1000 AS SIGNED) AS upd FROM mica_messages ORDER BY at'
+  );
+  const want = [berlin(24, 21, 4), berlin(24, 21, 5), berlin(25, 9, 12)];
+  check(
+    `${label}: each stamp lands as its wall time in the session's zone, as before MICA-519, in created_at and updated_at`,
+    [landed.map((r) => Number(r.at)), landed.map((r) => Number(r.upd))],
+    [want, want]
+  );
+  modules.__setResourceLookup();
+};
+
+/**
  * MICA-300: with the foreign keys onto `players` gone, nothing in `mica.sql`'s tables fails on
  * a server without qb any more, so its first statement reads `players` instead. On an ESX
  * database it must stop there, before creating a single table at qb's width.
@@ -5037,6 +5259,11 @@ const main = async () => {
         await runImportVariant({ connection, schemaFile, hasPlayers, modules, source });
       }
     }
+    // MICA-519: and an import's times, through oxmysql's own codec, on two DST zones.
+    for (const column of ['timestamp', 'TimeStamp', 'epoch', 'epochMs']) {
+      await runImportSkewVariant({ connection, dbConfig, modules, column });
+    }
+    await runQbStampVariant({ connection, dbConfig, modules });
 
     // MICA-414: the revive, on both shapes.
     await runReviveVariant({ connection, schemaFile: 'mica.sql', hasPlayers: true, modules });

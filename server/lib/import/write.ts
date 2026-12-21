@@ -14,6 +14,7 @@ import {
 } from '../contentCipher';
 import { contactNumberKey } from '../contactNumbers';
 import { Database, type TransactionQuery } from '../Database';
+import { INSTANT_OR_NOW, instantParam } from '../instants';
 import {
   hostedUrlPrefixes,
   media,
@@ -22,7 +23,7 @@ import {
   usedBytesQuery
 } from '../../services/Media';
 import { isAppDisabled } from '../ownerConfig';
-import { type ImportContext } from './context';
+import { type ImportContext, type WallTime } from './context';
 import { cutText } from './cutText';
 import { SKIP, type Tally } from './report';
 import { postsTarget, type ImportedAccount, type PostWrite, type PostsTarget } from './targets';
@@ -362,7 +363,7 @@ export const importMedia = async (
               query: `INSERT INTO \`mica_media\`
                  (\`citizenid\`, \`device_id\`, \`kind\`, \`data\`, \`url\`, \`stored_bytes\`,
                   \`created_at\`)
-               VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))`,
+               VALUES (?, ?, ?, ?, ?, ?, ${INSTANT_OR_NOW})`,
               params: [
                 citizenid,
                 deviceId,
@@ -370,7 +371,7 @@ export const importMedia = async (
                 sealed.data,
                 isData ? null : link,
                 cost,
-                row.at
+                instantParam(row.at)
               ]
             }
           ];
@@ -392,12 +393,22 @@ export const importMedia = async (
 
 // ─── conversations and messages ──────────────────────────────────────────────
 
+/**
+ * A message's time: an instant through `FROM_UNIXTIME` (MICA-519), or a `WallTime` bound as the
+ * string it is, which MariaDB reads in the session's zone; now when neither.
+ */
+const MESSAGE_TIME = 'COALESCE(FROM_UNIXTIME(? / 1000), ?, CURRENT_TIMESTAMP)';
+
+const messageTimeParams = (at: Date | WallTime | null): [number | null, string | null] =>
+  at instanceof Date ? [instantParam(at), null] : [null, at?.wall ?? null];
+
 export interface MessageIn {
   key: string;
   threadKey: string;
   sender: OwnerRef;
   body: string;
-  at: Date | null;
+  /** An instant, or a wall time the source wrote with no zone (`WallTime`). */
+  at: Date | WallTime | null;
   hidden?: boolean;
 }
 
@@ -696,8 +707,14 @@ export class Threads {
               {
                 query: `INSERT INTO \`mica_messages\`
                    (\`conversation_id\`, \`citizenid\`, \`message\`, \`created_at\`, \`updated_at\`)
-                 VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`,
-                params: [row.conversation_id, row.citizenid, row.message, message.at, message.at]
+                 VALUES (?, ?, ?, ${MESSAGE_TIME}, ${MESSAGE_TIME})`,
+                params: [
+                  row.conversation_id,
+                  row.citizenid,
+                  row.message,
+                  ...messageTimeParams(message.at),
+                  ...messageTimeParams(message.at)
+                ]
               }
             ];
           },

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { text, toDate, splitName, type ImportContext } from './context';
+import { text, toDate, splitName, wallTimeOf, type ImportContext, type WallTime } from './context';
 import { SKIP, Tally, type TableReport } from './report';
 import { openSource, pages } from './source';
 import {
@@ -60,8 +60,11 @@ interface TweetRow {
   date: unknown;
 }
 
-/** `DD-MM-YYYY` and `HH:MM`, the format qb-phone stamps both with. */
-export const qbTimestamp = (date: unknown, time: unknown): Date | null => {
+/**
+ * `DD-MM-YYYY` and `HH:MM`, the format qb-phone stamps both with: a wall time, kept as one
+ * (`WallTime`, MICA-519). A `date` in any other form is read as an instant by `toDate`.
+ */
+export const qbTimestamp = (date: unknown, time: unknown): Date | WallTime | null => {
   const d = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(text(date));
   if (!d) return toDate(date);
   const t = /^(\d{1,2}):(\d{2})/.exec(text(time));
@@ -72,7 +75,7 @@ export const qbTimestamp = (date: unknown, time: unknown): Date | null => {
     t ? Number(t[1]) : 0,
     t ? Number(t[2]) : 0
   );
-  return Number.isNaN(at.getTime()) ? null : at;
+  return Number.isNaN(at.getTime()) ? null : wallTimeOf(at);
 };
 
 /** One day of a `phone_messages` history: a date and that day's messages, as qb-phone stores it. */
@@ -206,7 +209,8 @@ export const importQbPhone = async (ctx: ImportContext): Promise<TableReport[]> 
         pages<GalleryRow>(tally, {
           table: 'phone_gallery',
           columns: ['citizenid', 'image', 'date'],
-          key: null
+          key: null,
+          times: ['date']
         }),
         (row) => ({
           key: `${text(row.citizenid)}|${text(row.image)}|${String(toDate(row.date)?.getTime() ?? '')}`,
@@ -226,7 +230,8 @@ export const importQbPhone = async (ctx: ImportContext): Promise<TableReport[]> 
     const spec = {
       table: 'phone_tweets',
       columns: ['id', 'citizenid', 'firstName', 'lastName', 'message', 'date'],
-      key: ['id']
+      key: ['id'],
+      times: ['date']
     };
     const authors = new Map<string, string>();
     for await (const rows of pages<TweetRow>(new Tally('phone_tweets', tally.present), spec)) {

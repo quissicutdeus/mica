@@ -51,10 +51,10 @@ const EXCEPTIONS: Record<string, string> = {
     'The framework owner table (`users`) by its owner column: not our table, and no time read.',
   'server/lib/framework/qb.ts :: ${QB_OWNER_TABLE.column}':
     'The framework owner table (`players`) by its owner column: not our table, and no time read.',
-  "server/lib/import/source.ts :: ${spec.columns.map(ident).join(', ')}":
-    'micaimport reads another phone resource’s time columns raw and writes them back as a Date ' +
-    'through the same oxmysql: the two zone skews cancel, so changing the read alone would skew ' +
-    'every imported time. The pair moves together or not at all.',
+  'server/lib/import/source.ts :: ${list}':
+    'Another phone resource’s columns, not a mica.sql table: each named time column whose ' +
+    'source type is temporal goes through instantAs, a numeric epoch is read as it is, and the ' +
+    'writers bind it back through FROM_UNIXTIME (MICA-519). import.test holds both halves.',
   'server/lib/storageReport.ts :: ${i} AS `t`': 'A table index, a number literal: not a column.',
   'server/lib/sweep/owner.ts :: ${col} AS owner':
     'An owner column (citizenid or identifier), sampled to check the framework: never a time.',

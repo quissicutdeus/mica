@@ -22,6 +22,11 @@ type Row = Record<string, any>;
 
 const db = vi.hoisted(() => ({
   source: new Map<string, Row[]>(),
+  /**
+   * A source column's `DATA_TYPE`, by `table.column`, as `information_schema.COLUMNS` answers
+   * it. A column not here reads as untyped: raw, as before MICA-519.
+   */
+  sourceTypes: new Map<string, string>(),
   ledger: [] as Row[],
   contacts: [] as Row[],
   media: [] as Row[],
@@ -124,6 +129,18 @@ const dbMock = vi.hoisted(() => {
     if (sql.includes('information_schema.TABLES')) {
       return { scalar: db.source.has(params[0]) ? 1 : null };
     }
+    if (sql.includes('FROM information_schema.COLUMNS')) {
+      // `COLUMN_NAME IN (…)` matches as MariaDB's catalog does, case-blind, and answers the
+      // column's own spelling.
+      const [table, ...columns] = params;
+      const asked = new Set(columns.map((c: string) => c.toLowerCase()));
+      return {
+        rows: [...db.sourceTypes].flatMap(([key, type]) => {
+          const [t, name] = key.split('.');
+          return t === table && asked.has(name.toLowerCase()) ? [{ name, type }] : [];
+        })
+      };
+    }
 
     // The ledger.
     if (
@@ -176,15 +193,33 @@ const dbMock = vi.hoisted(() => {
       return { rows: db.source.get(byNumber[2])!.filter((r) => r.phone_number === params[0]) };
     }
 
+    // A source column read as its instant (MICA-519) comes back as epoch ms, the way
+    // `UNIX_TIMESTAMP(col) * 1000` does; a fixture gives it as the wall time it would show.
+    const instantCols = [
+      ...sql.matchAll(/CAST\(UNIX_TIMESTAMP\(`(\w+)`\) \* 1000 AS SIGNED\)/g)
+    ].map((m) => m[1]);
+    const asRead = (rows: Row[]): Row[] =>
+      instantCols.length === 0
+        ? rows
+        : rows.map((r) => {
+            const out = { ...r };
+            for (const c of instantCols) {
+              out[c] = r[c] === null || r[c] === undefined ? null : new Date(r[c]).getTime();
+            }
+            return out;
+          });
+
     // Key lookups for the chronological read: `WHERE \`id\` IN (…)`, answered in any order.
     const byIds = /^SELECT (.+?) FROM `([a-z_]+)` WHERE `(\w+)` IN \(/.exec(sql);
     if (byIds && db.source.has(byIds[2])) {
       const wanted = new Set(params.map(String));
       return {
-        rows: db.source
-          .get(byIds[2])!
-          .filter((r) => wanted.has(String(r[byIds[3]])))
-          .reverse()
+        rows: asRead(
+          db.source
+            .get(byIds[2])!
+            .filter((r) => wanted.has(String(r[byIds[3]])))
+            .reverse()
+        )
       };
     }
 
@@ -214,7 +249,7 @@ const dbMock = vi.hoisted(() => {
           );
       }
       const offset = Number(paged[7] ?? 0);
-      return { rows: rows.slice(offset, offset + Number(paged[6])) };
+      return { rows: asRead(rows.slice(offset, offset + Number(paged[6]))) };
     }
 
     // Contacts. Numbers compare as `utf8mb4_unicode_ci` compares them, near enough: case
@@ -316,7 +351,11 @@ const dbMock = vi.hoisted(() => {
       return { id };
     }
     if (sql.startsWith('INSERT INTO `mica_messages`')) {
-      const [conversation_id, citizenid, message, created_at, updated_at] = params;
+      // Each time is bound twice since MICA-519: an instant in ms, or a wall-time string.
+      const [conversation_id, citizenid, message, createdMs, createdWall, updatedMs, updatedWall] =
+        params;
+      const created_at = createdMs ?? createdWall;
+      const updated_at = updatedMs ?? updatedWall;
       const id = db.nextId++;
       db.messages.push({ id, conversation_id, citizenid, message, created_at, updated_at });
       return { id };
@@ -494,6 +533,7 @@ import { __resetImportTargets, postsTarget, registerImportTarget } from '../lib/
 import { runImportCommand } from '../services/Import';
 import { NOMINAL_HOSTED_BYTES } from '../lib/media/quota';
 import { contactNumberKey } from '../lib/contactNumbers';
+import { toDate } from '../lib/import/context';
 // Blabber registers itself as where imported posts go; core never names it.
 import '../services/Blabber';
 
@@ -624,6 +664,7 @@ const seedQb = (): void => {
 beforeEach(() => {
   vi.clearAllMocks();
   db.source.clear();
+  db.sourceTypes.clear();
   for (const list of [
     db.ledger,
     db.contacts,
@@ -721,10 +762,13 @@ describe('micaimport qb-phone', () => {
       ['CIT_B', "Yeah, what's up"],
       ['CIT_A', 'Meet at Legion']
     ]);
-    // qb-phone's own day and time, not the moment of the import.
-    expect((db.messages[0].created_at as Date).getFullYear()).toBe(2026);
-    expect((db.messages[0].created_at as Date).getMonth()).toBe(8);
-    expect((db.messages[0].created_at as Date).getHours()).toBe(21);
+    // qb-phone's own day and time, not the moment of the import: bound as the wall time it is,
+    // which MariaDB reads in the session's zone, where it landed before MICA-519.
+    expect(db.messages.map((m) => m.created_at)).toEqual([
+      '2026-09-24 21:04:00',
+      '2026-09-24 21:05:00',
+      '2026-09-25 09:12:00'
+    ]);
 
     expect(db.media.map((m) => [m.citizenid, m.kind, m.url, m.data])).toEqual([
       ['CIT_A', 'photo', 'https://cdn.example.com/qb/sunset.png', null],
@@ -742,6 +786,44 @@ describe('micaimport qb-phone', () => {
 
     // Every written row is in the ledger, against the character it was written for.
     expect(db.ledger.every((r) => r.source === 'qb-phone' && r.target_id > 0)).toBe(true);
+  });
+
+  it('keeps a DD-MM-YYYY stamp a wall time, and reads a numeric day as its epoch (MICA-519)', async () => {
+    seedQb();
+    const epochMs = 1792888200000;
+    db.source.set('phone_messages', [
+      {
+        id: 1,
+        citizenid: 'CIT_A',
+        number: '555-0002',
+        messages: JSON.stringify([
+          { date: '24-9-2026', messages: [{ message: 'walled', time: '21:04', sender: 'CIT_A' }] },
+          { date: String(epochMs), messages: [{ message: 'epoch', time: '', sender: 'CIT_B' }] },
+          { date: epochMs, messages: [{ message: 'number', time: '', sender: 'CIT_A' }] }
+        ])
+      }
+    ]);
+    await runImport('qb-phone', { apply: true });
+
+    const insert = dbMock.transaction.mock.calls
+      .flatMap(([queries]) => queries)
+      .find((q) => flat(q.query).startsWith('INSERT INTO `mica_messages`'));
+    expect(flat(insert!.query)).toContain(
+      'COALESCE(FROM_UNIXTIME(? / 1000), ?, CURRENT_TIMESTAMP), ' +
+        'COALESCE(FROM_UNIXTIME(? / 1000), ?, CURRENT_TIMESTAMP)'
+    );
+    expect(insert!.params!.slice(3)).toEqual([
+      null,
+      '2026-09-24 21:04:00',
+      null,
+      '2026-09-24 21:04:00'
+    ]);
+
+    expect(db.messages.map((m) => [m.message, m.created_at])).toEqual([
+      ['walled', '2026-09-24 21:04:00'],
+      ['epoch', epochMs],
+      ['number', epochMs]
+    ]);
   });
 
   it('stamps a message or post updated when it was written, so none reads as edited', async () => {
@@ -1092,6 +1174,45 @@ describe('micaimport lb-phone', () => {
     expect(db.media[0]).toMatchObject({ citizenid: 'CIT_A', kind: 'video' });
   });
 
+  it('reads a temporal source time as its instant and a numeric one as it is, and writes both by epoch (MICA-519)', async () => {
+    seedLb();
+    db.sourceTypes.set('phone_message_messages.timestamp', 'timestamp');
+    db.sourceTypes.set('phone_twitter_tweets.timestamp', 'datetime');
+    db.sourceTypes.set('phone_photos.timestamp', 'int');
+    // A numeric epoch in seconds, as a source that stores `os.time()` holds it.
+    db.source.get('phone_photos')![0].timestamp = 1758477600;
+
+    await runImport('lb-phone', { apply: true });
+
+    const reads = dbMock.query.mock.calls.map(([sql]) => flat(sql as string));
+    const instant = (column: string) => `CAST(UNIX_TIMESTAMP(\`${column}\`) * 1000 AS SIGNED)`;
+    const readOf = (table: string) => reads.filter((q) => q.includes(`FROM \`${table}\``));
+    for (const table of ['phone_message_messages', 'phone_twitter_tweets']) {
+      expect(readOf(table).length, table).toBeGreaterThan(0);
+      for (const q of readOf(table)) expect(q, table).toContain(instant('timestamp'));
+    }
+    expect(readOf('phone_photos').length).toBeGreaterThan(0);
+    for (const q of readOf('phone_photos')) expect(q).not.toContain('UNIX_TIMESTAMP');
+
+    // Every time is bound as epoch milliseconds, never a `Date` mysql2 would format by zone.
+    expect(db.messages[0].created_at).toBe(new Date('2026-09-24 21:04:00').getTime());
+    expect(db.messages[0].updated_at).toBe(db.messages[0].created_at);
+    expect(db.media[0].created_at).toBe(1758477600 * 1000);
+    const root = db.blabs.find((b) => b.body === 'First day in Los Santos');
+    expect(root?.created_at).toBe(new Date('2026-09-20 10:00:00').getTime());
+
+    const writes = dbMock.transaction.mock.calls
+      .flatMap(([queries]) => queries)
+      .map((q) => flat(q.query))
+      .filter((q) => /^INSERT INTO `mica_(messages|media|blabber)`/.test(q));
+    expect(writes.length).toBeGreaterThanOrEqual(3);
+    for (const q of writes) {
+      // A message may also take a wall time, bound after its instant (qb-phone's stamps).
+      expect(q).toMatch(/COALESCE\(FROM_UNIXTIME\(\? \/ 1000\), (\?, )?CURRENT_TIMESTAMP\)/);
+      expect(q).not.toMatch(/COALESCE\(\?, CURRENT_TIMESTAMP\)/);
+    }
+  });
+
   it('never cuts a contact or thread name through an emoji', async () => {
     seedLb();
     // Each name's emoji straddles the 50-unit column bound; a plain slice keeps its first half.
@@ -1225,9 +1346,22 @@ describe('micaimport npwd', () => {
         profile_id: 2
       }
     ]);
+    // Spelled otherwise than the importer names them (`createdAt`): MariaDB matches a column
+    // case-blind, so the read must too, or it is read raw and skewed (MICA-519).
+    db.sourceTypes.set('npwd_messages.createdat', 'timestamp');
+    db.sourceTypes.set('npwd_twitter_tweets.CREATEDAT', 'TIMESTAMP');
 
     const report = await runImport('npwd', { apply: true });
 
+    const reads = dbMock.query.mock.calls.map(([sql]) => flat(sql as string));
+    for (const t of ['npwd_messages', 'npwd_twitter_tweets']) {
+      const mine = reads.filter((q) => q.includes(`FROM \`${t}\``));
+      expect(mine.length, t).toBeGreaterThan(0);
+      for (const q of mine) {
+        expect(q, t).toContain('CAST(UNIX_TIMESTAMP(`createdAt`) * 1000 AS SIGNED) AS `createdAt`');
+      }
+    }
+    expect(db.messages[0].created_at).toBe(new Date('2026-09-24 21:04:00').getTime());
     expect(table(report, 'npwd_messages')).toMatchObject({ read: 3, written: 1 });
     expect(skipped(report, 'npwd_messages')).toEqual({
       [SKIP.hiddenInSource]: 1,
@@ -2163,5 +2297,19 @@ describe('rekeyEntry: a collision is the driver’s word, not the parameters’'
       )
     );
     await expect(rekeyEntry(7, 'old', "Duplicate entry 'x' for key 'y'")).resolves.toBe('failed');
+  });
+});
+
+describe('toDate (MICA-519)', () => {
+  it('reads an epoch of seconds or ms, as a number or a long digit string', () => {
+    expect(toDate(1792888200)?.getTime()).toBe(1792888200000);
+    expect(toDate('1792888200000')?.getTime()).toBe(1792888200000);
+    expect(toDate('2026')?.getUTCFullYear()).toBe(2026);
+  });
+
+  it('answers null, never an Invalid Date, for an epoch past what a Date holds', () => {
+    expect(toDate('9999999999999999')).toBeNull();
+    expect(toDate(1e300)).toBeNull();
+    expect(toDate('99999999999999999999999')).toBeNull();
   });
 });

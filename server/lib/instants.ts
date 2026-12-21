@@ -102,3 +102,15 @@ export const allColumns = (source: InstantSource, alias?: string): string =>
       instantAs(alias ? `${alias}.${column}` : column, column)
     )
   ].join(', ');
+
+/**
+ * The write half: a `timestamp` column set to the instant bound as `instantParam(at)`, or to now
+ * when that is null. `FROM_UNIXTIME` turns the epoch into the session's wall time and the column
+ * turns it back by the same zone, so the stored instant is exact whatever either zone is. A JS
+ * `Date` bound instead is formatted by mysql2 in the process's zone and read by MariaDB in the
+ * session's: off by their difference (MICA-519).
+ */
+export const INSTANT_OR_NOW = 'COALESCE(FROM_UNIXTIME(? / 1000), CURRENT_TIMESTAMP)';
+
+/** The bind for `INSTANT_OR_NOW`: epoch milliseconds, or null for now. */
+export const instantParam = (at: Date | null): number | null => (at === null ? null : at.getTime());

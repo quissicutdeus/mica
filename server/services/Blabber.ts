@@ -36,7 +36,7 @@ import { BlabberRepository } from '../repositories/BlabberRepository';
 import { buildDeepLink } from '@mica/shared/deepLink';
 import { isInlineImage } from '@mica/shared/imageSource';
 import { defineSocialApp } from '../lib/socialApp';
-import { columnList } from '../lib/instants';
+import { INSTANT_OR_NOW, columnList, instantParam } from '../lib/instants';
 
 /** The app id, which is also the handle namespace accounts are claimed in. */
 const APP = 'blabber';
@@ -1311,7 +1311,7 @@ registerImportTarget('posts', {
   insertPost: (post: PostWrite) => ({
     query: `INSERT INTO \`mica_blabber\`
        (\`citizenid\`, \`account_id\`, \`body\`, \`reply_to\`, \`root_id\`, \`mouth_of\`, \`created_at\`, \`updated_at\`)
-     VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`,
+     VALUES (?, ?, ?, ?, ?, ?, ${INSTANT_OR_NOW}, ${INSTANT_OR_NOW})`,
     params: [
       post.citizenid,
       post.accountId,
@@ -1319,8 +1319,8 @@ registerImportTarget('posts', {
       post.replyTo,
       post.rootId,
       post.mouthOf,
-      post.at,
-      post.at
+      instantParam(post.at),
+      instantParam(post.at)
     ]
   }),
   ownerOf: async (accountId) =>

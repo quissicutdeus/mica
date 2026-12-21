@@ -243,7 +243,8 @@ export const importLbPhone = async (ctx: ImportContext): Promise<TableReport[]> 
         pages<PhotoRow>(tally, {
           table: t('photos'),
           columns: ['phone_number', 'link', 'is_video', 'timestamp'],
-          key: ['phone_number', 'link']
+          key: ['phone_number', 'link'],
+          times: ['timestamp']
         }),
         (row) => ({
           key: `${text(row.phone_number)}|${text(row.link)}`,

@@ -1657,6 +1657,17 @@ read as one. Each time is now read as its exact instant. Nothing stored changes,
 and there is nothing to do on the server; a server whose two zones already
 matched sees no difference.
 
+**`micaimport` brings old times across at the moment they happened (MICA-519).**
+Importing from npwd, qb-phone or lb-phone on a server whose database session and
+process sit in different time zones shifted every imported time by the gap, and
+an lb-phone `timestamp` column could collapse several messages onto one moment.
+Source time columns are now read as instants and written as instants. qb-phone's
+text stamps (`DD-MM-YYYY` and `HH:MM`) still land as wall time in the database's
+zone, as before. One caution for a server whose two zones differ and that
+already ran a qb-phone import: running it again can import inline gallery photos
+a second time, because their ledger key included the old, shifted date. Photos
+stored as links are not affected. If the zones match, nothing changes.
+
 **Taking a phone away ends its call (MICA-477).** Confiscating a phone, by the
 `SetPhoneEnabled` export or by the item leaving the player's inventory, used to
 leave a ringing or connected call up, voice and all. It now hangs the call up

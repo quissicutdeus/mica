@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Database } from '../Database';
+import { instantAs } from '../instants';
 import { tablePresent } from './context';
 import { Tally } from './report';
 import { reasonOf } from '../sqlErrors';
@@ -25,7 +26,14 @@ import { reasonOf } from '../sqlErrors';
  * run from the console with the old phone stopped.
  *
  * Every identifier here — table, columns, key — comes from a literal in an importer. Only the
- * cursor values are bound. A read that fails is reported under its table and ends that table;
+ * cursor values are bound.
+ *
+ * A column named in `times` is read as the instant it stores when the source declares it a
+ * `timestamp`, `datetime` or `date` (MICA-519), and as it is otherwise: a number is an epoch
+ * already. oxmysql answers a raw one as the session's wall time parsed in the process's zone
+ * (`server/lib/instants.ts`); the writers bind every time back through `FROM_UNIXTIME`, so the
+ * read and the write are both zone-free and change together. A `datetime` holds no zone, so
+ * its instant is the wall time in the session's zone: the zone the old phone wrote it in. A read that fails is reported under its table and ends that table;
  * the rest of the import carries on.
  */
 export const PAGE_SIZE = 1000;
@@ -34,9 +42,46 @@ export interface SourceSpec {
   table: string;
   columns: readonly string[];
   key: readonly string[] | null;
+  /** The columns of `columns` that hold a time, read as an instant where the source's type is one. */
+  times?: readonly string[];
 }
 
 const ident = (name: string): string => `\`${name}\``;
+
+/** The source types `UNIX_TIMESTAMP` reads as a point in time; anything else is read as it is. */
+const TEMPORAL = new Set(['timestamp', 'datetime', 'date']);
+
+/**
+ * `SELECT <columns> FROM <table>`, each of `times` whose source type is temporal read through
+ * `instantAs` under its own name. The type is asked of `information_schema` with its own `WHERE`
+ * on this schema and table, so the fill opens one table definition, not every database's.
+ */
+const selectFor = async (
+  table: string,
+  columns: readonly string[],
+  times: readonly string[] = []
+): Promise<string> => {
+  let temporal = new Set<string>();
+  if (times.length > 0) {
+    const found =
+      (await Database.query<{ name: string; type: string }[]>(
+        `SELECT \`COLUMN_NAME\` AS \`name\`, \`DATA_TYPE\` AS \`type\` FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN (${times.map(() => '?').join(', ')})`,
+        [table, ...times]
+      )) ?? [];
+    // By name case-blind, as MariaDB matches a column: an importer naming `createdAt` reads a
+    // column spelled `createdat` all the same, and must read it as an instant all the same.
+    temporal = new Set(
+      found
+        .filter((c) => TEMPORAL.has(String(c.type).toLowerCase()))
+        .map((c) => String(c.name).toLowerCase())
+    );
+  }
+  const list = columns
+    .map((c) => (temporal.has(c.toLowerCase()) ? instantAs(c) : ident(c)))
+    .join(', ');
+  return `SELECT ${list} FROM ${ident(table)}`;
+};
 
 /** A tally for the table, `present: false` when it does not exist. */
 export const openSource = async (table: string): Promise<Tally> =>
@@ -48,7 +93,14 @@ export async function* pages<Row extends object>(
   spec: SourceSpec
 ): AsyncGenerator<Row[]> {
   if (!tally.present) return;
-  const select = `SELECT ${spec.columns.map(ident).join(', ')} FROM ${ident(spec.table)}`;
+  let select: string;
+  try {
+    select = await selectFor(spec.table, spec.columns, spec.times);
+  } catch (error) {
+    tally.unreadable = true;
+    tally.skip(`could not read: ${reasonOf(error)}`, 0);
+    return;
+  }
   let cursor: unknown[] | null = null;
   let offset = 0;
   let seen = 0;
@@ -104,7 +156,7 @@ export interface ChronologicalSpec {
   columns: readonly string[];
   /** The primary key: a single column. */
   id: string;
-  /** The column that orders rows in time. */
+  /** The column that orders rows in time, read as an instant where its type is temporal. */
   time: string;
 }
 
@@ -138,13 +190,22 @@ export async function* chronological<Row extends object>(
   for await (const rows of pages<Record<string, unknown>>(tally, {
     table: spec.table,
     columns: [spec.id, spec.time],
-    key: [spec.id]
+    key: [spec.id],
+    times: [spec.time]
   })) {
     for (const row of rows) order.push({ id: row[spec.id], at: timeOf(row[spec.time]) });
   }
   order.sort((a, b) => a.at - b.at || (String(a.id) < String(b.id) ? -1 : 1));
+  if (order.length === 0) return;
 
-  const select = `SELECT ${spec.columns.map(ident).join(', ')} FROM ${ident(spec.table)}`;
+  let select: string;
+  try {
+    select = await selectFor(spec.table, spec.columns, [spec.time]);
+  } catch (error) {
+    tally.unreadable = true;
+    tally.skip(`could not read: ${reasonOf(error)}`, 0);
+    return;
+  }
   for (let i = 0; i < order.length; i += PAGE_SIZE) {
     const ids = order.slice(i, i + PAGE_SIZE).map((o) => o.id);
     let rows: Row[];

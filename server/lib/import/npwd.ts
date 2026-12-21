@@ -167,7 +167,8 @@ export const importNpwd = async (ctx: ImportContext): Promise<TableReport[]> => 
               'author',
               'is_embed'
             ],
-            key: ['id']
+            key: ['id'],
+            times: ['createdAt']
           }),
           (row) => ({
             key: String(row.id),
@@ -236,7 +237,8 @@ export const importNpwd = async (ctx: ImportContext): Promise<TableReport[]> => 
         pages<TweetRow>(tweets, {
           table: 'npwd_twitter_tweets',
           columns: ['id', 'message', 'createdAt', 'visible', 'retweet', 'profile_id'],
-          key: ['id']
+          key: ['id'],
+          times: ['createdAt']
         }),
         (row) => ({
           key: String(row.id),

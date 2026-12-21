@@ -490,12 +490,21 @@ export class Resolver {
   }
 }
 
-/** A source timestamp as a Date, or null to let the column default to now. */
+/**
+ * A source timestamp as a Date, or null to let the column default to now. A string of nine or
+ * more digits is an epoch, the way a number is (a qb-phone history day's `date` can be one):
+ * `new Date('1792888200000')` is invalid, and a shorter run of digits such as `'2026'` still
+ * parses as the date it reads as.
+ */
 export const toDate = (value: unknown): Date | null => {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'string' && /^\s*\d{9,}\s*$/.test(value)) return toDate(Number(value));
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    // Seconds or milliseconds: nothing written after 2001 is below 1e12 in milliseconds.
-    return new Date(value < 1e12 ? value * 1000 : value);
+    // Seconds or milliseconds: nothing written after 2001 is below 1e12 in milliseconds. Past
+    // what a Date holds (8.64e15 ms) it is an Invalid Date: null, as an unparseable string is,
+    // never a NaN bound into `FROM_UNIXTIME`.
+    const at = new Date(value < 1e12 ? value * 1000 : value);
+    return Number.isNaN(at.getTime()) ? null : at;
   }
   if (typeof value === 'string' && value.trim()) {
     const parsed = new Date(value);
@@ -503,6 +512,26 @@ export const toDate = (value: unknown): Date | null => {
   }
   return null;
 };
+
+/**
+ * A time the source wrote as a wall clock with no zone (qb-phone's `DD-MM-YYYY` and `HH:MM`
+ * message stamps), kept as one: `YYYY-MM-DD HH:MM:SS`, bound as a string, so MariaDB reads it in
+ * the session's zone. That is where it landed before MICA-519, when mysql2 formatted the `Date`
+ * built from it in the process's zone: which zone a qb fork stamped in is unknowable, so the
+ * landing is kept rather than moved by the gap between the two.
+ */
+export interface WallTime {
+  wall: string;
+}
+
+const two = (n: number): string => String(n).padStart(2, '0');
+
+/** `date`'s fields in the process's zone, as mysql2 formatted a bound `Date`. */
+export const wallTimeOf = (date: Date): WallTime => ({
+  wall:
+    `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ` +
+    `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`
+});
 
 export const text = (value: unknown): string =>
   typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
