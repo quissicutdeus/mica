@@ -26,7 +26,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { componentClasses, definedClasses, tileClasses } from './classes.js';
-import { colorTokensDeclared, cssColorHits, inlineStyleColorHits, roleOpacityHits } from './cef.js';
+import {
+  colorTokensDeclared,
+  cssColorHits,
+  inlineStyleColorHits,
+  prefixOrderHits,
+  roleOpacityHits
+} from './cef.js';
 import { screenFillViolations, screenHeightViolations } from './screen.js';
 import { blankComments, listFiles, styleBlocks } from './source.js';
 
@@ -170,6 +176,25 @@ export function checkAddonSources(files, { cwd, sdk = readSdkStylesheets() }) {
     }
   };
 
+  /**
+   * @param {string} file
+   * @param {string} css a stylesheet, or one `<style>` block's body
+   * @param {number} offset the line `css` starts on, less one
+   */
+  const prefixOrder = (file, css, offset) => {
+    for (const hit of prefixOrderHits(css)) {
+      violations.push({
+        file: rel(file),
+        line: offset + hit.line,
+        rule: 'mica/prefix-order',
+        message:
+          `${hit.rule} writes ${hit.prefixed} after ${hit.property}. The build's minifier keeps ` +
+          `only the last of the pair, so it ships ${hit.prefixed} alone, which Chromium ignores; ` +
+          `write ${hit.prefixed} first and ${hit.property} last`
+      });
+    }
+  };
+
   for (const file of files.svelte) {
     const source = read(file);
     const own = styleBlocks(source);
@@ -190,6 +215,7 @@ export function checkAddonSources(files, { cwd, sdk = readSdkStylesheets() }) {
       });
     }
     for (const block of own) {
+      prefixOrder(file, block.css, block.line - 1);
       for (const { line, hit } of cssColorHits(block.css)) {
         violations.push({
           file: rel(file),
@@ -208,6 +234,7 @@ export function checkAddonSources(files, { cwd, sdk = readSdkStylesheets() }) {
   }
 
   for (const [file, css] of files.css.map((f, i) => /** @type {const} */ ([f, projectCss[i]]))) {
+    prefixOrder(file, css, 0);
     for (const { line, hit } of cssColorHits(css)) {
       violations.push({
         file: rel(file),

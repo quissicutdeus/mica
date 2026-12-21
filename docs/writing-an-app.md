@@ -777,11 +777,41 @@ checks that catch both live in `sdk/checks/`, and this repo's
 template's `pnpm check` runs them over the add-on's `src/` after `svelte-check`:
 unknown classes, `h-full` or bare `flex-1` inside `Screen`, an opacity modifier
 on a themed role token, CSS past the floor (including `color-mix()`, which the
-stylelint plugin alone does not flag) and inline styles past it. It prints
+stylelint plugin alone does not flag), inline styles past it, and a vendor
+prefix written after its standard twin (below). It prints
 `file:line rule message` and exits 1 on any of them, and exits 2, never 0, when
 it finds nothing to check or cannot run stylelint. The stylelint half is
 published as `@mica/sdk/stylelint`. What it cannot check is a class built at run
 time; it lists those as unchecked.
+
+**`mica/prefix-order`: write the prefixed property first, the standard one last
+(MICA-513).** The production build minifies with lightningcss, which merges
+`-webkit-backdrop-filter` and `backdrop-filter` in one rule into a single
+declaration and keeps whichever came last. Written in the order that reads
+naturally, standard first, the bundle ships only the prefixed form, which
+Chromium ignores, FiveM's CEF 103 included, so the blur silently never renders.
+`pnpm dev` does not minify, so it looks right there and breaks only in a built
+bundle; the SDK's own stylesheet shipped this bug (MICA-510). The check runs on
+`.css` files and on `<style>` blocks, and reports the prefixed line that would
+win:
+
+```css
+/* flagged: the build keeps only the -webkit- line */
+.sheet {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* right: prefixed first, standard last */
+.sheet {
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+```
+
+The better fix is usually to drop the prefix: `backdrop-filter` is unprefixed
+from Chromium 76 (`docs/cef-baseline.md`), far below the floor, so on CEF 103
+the `-webkit-` line buys nothing.
 
 **`postcss.config.js` is the one file people will delete.** This repo's add-on
 build inherits `web/postcss.config.js` by accident of Vite's config discovery.

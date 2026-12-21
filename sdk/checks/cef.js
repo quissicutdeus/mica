@@ -8,7 +8,7 @@
  * The parts of the Chromium 103 floor stylelint cannot see. MICA-312.
  *
  * FiveM's release CEF is Chromium 103 (AGENTS.md §6). The shared stylelint config
- * (`stylelint.config.js` beside this file) holds the floor for CSS a parser reads. Three
+ * (`stylelint.config.js` beside this file) holds the floor for CSS a parser reads. Four
  * things fall outside it, and are text checks here:
  *
  * - **An opacity modifier on a themed role** (`bg-surface/50`). A role is written at run
@@ -22,6 +22,9 @@
  * - **A colour function in an inline `style=`**. PostCSS lowers `oklab()`/`oklch()` in a
  *   stylesheet or a `<style>` block, but a markup attribute never reaches it, so there the
  *   unlowered form is past the floor too.
+ * - **A prefix pair with the prefixed one last** (`backdrop-filter` then
+ *   `-webkit-backdrop-filter`). Legal CSS, so nothing flags it, but the build's minifier
+ *   keeps only the last of the pair and Chromium ignores the prefixed one (MICA-513).
  *
  * None of this proves anything renders in game; that takes FiveM's CEF itself.
  */
@@ -153,4 +156,67 @@ export function cssColorHits(css) {
     line: lineOf(text, m.index ?? 0),
     hit: m[0]
   }));
+}
+
+/**
+ * A rule that writes a property prefixed and unprefixed, with the prefixed one last
+ * (MICA-513).
+ *
+ * The build's minifier (lightningcss, which Vite 8 runs at the `chrome103` target) merges
+ * `-webkit-<p>` and `<p>` in one rule into a single declaration and keeps whichever was
+ * written last. Written in the order that reads naturally, unprefixed first, the build
+ * ships only `-webkit-backdrop-filter`, which Chromium does not apply, so no blur renders.
+ * The dev server does not minify, so it looks right there and nowhere else. MICA-510 was
+ * this in the SDK's own stylesheet.
+ *
+ * Flags a rule whose last declaration of the property is prefixed while an unprefixed one
+ * is also there. Prefixed first and unprefixed last is always the safe order. `line` is
+ * the prefixed declaration that wins, relative to the start of `css`, and `rule` is the
+ * selector as written.
+ *
+ * @param {string} css
+ * @returns {{ line: number, rule: string, property: string, prefixed: string }[]}
+ */
+export function prefixOrderHits(css) {
+  const text = blankComments(css);
+  /** @type {{ line: number, rule: string, property: string, prefixed: string }[]} */
+  const hits = [];
+  /** @typedef {{ prefixed: string | null, at: number, plain: boolean }} Seen */
+  /** @type {{ rule: string, last: Map<string, Seen> }[]} */
+  const open = [];
+  let from = 0;
+
+  /** The text since the last boundary, as a declaration of the innermost open block. */
+  const declaration = (/** @type {number} */ end) => {
+    const block = open[open.length - 1];
+    const d = /^(\s*)(-webkit-|-moz-)?([a-z][a-z-]*)\s*:/.exec(text.slice(from, end));
+    if (!block || !d) return;
+    const seen = block.last.get(d[3]);
+    block.last.set(d[3], {
+      prefixed: d[2] ? d[2] + d[3] : null,
+      at: from + d[1].length,
+      plain: (seen?.plain ?? false) || !d[2]
+    });
+  };
+
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '{') {
+      open.push({ rule: text.slice(from, i).trim(), last: new Map() });
+      from = i + 1;
+    } else if (c === ';') {
+      declaration(i);
+      from = i + 1;
+    } else if (c === '}') {
+      declaration(i);
+      from = i + 1;
+      const block = open.pop();
+      for (const [property, { prefixed, at, plain }] of block?.last ?? []) {
+        if (prefixed && plain) {
+          hits.push({ line: lineOf(text, at), rule: block?.rule ?? '', property, prefixed });
+        }
+      }
+    }
+  }
+  return hits.sort((a, b) => a.line - b.line);
 }

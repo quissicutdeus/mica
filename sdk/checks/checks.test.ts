@@ -5,12 +5,18 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import stylelint from 'stylelint';
-import { unparsedStylesheets } from './addon.js';
-import { cssColorHits, inlineStyleColorHits } from './cef.js';
+import {
+  checkAddonSources,
+  collectFiles,
+  readSdkStylesheets,
+  unparsedStylesheets
+} from './addon.js';
+import { cssColorHits, inlineStyleColorHits, prefixOrderHits } from './cef.js';
 import { screenFillViolations, screenHeightViolations } from './screen.js';
 import cefFloor from './stylelint.config.js';
 
@@ -122,5 +128,105 @@ describe('a Screen child imported from a file that is not there', () => {
     expect(() => check(['/app/Missing.svelte'], read)).toThrow(
       '/app/Missing.svelte does not exist'
     );
+  });
+});
+
+describe('a prefix pair with the prefixed one last (MICA-513)', () => {
+  const BAD = '.glass {\n  backdrop-filter: blur(8px);\n  -webkit-backdrop-filter: blur(8px);\n}\n';
+  const GOOD =
+    '.glass {\n  -webkit-backdrop-filter: blur(8px);\n  backdrop-filter: blur(8px);\n}\n';
+
+  it('is the order the build really drops the unprefixed one in', () => {
+    // The check is only worth having if its premise holds, so ask the minifier Vite runs.
+    // lightningcss is Vite's dependency, not ours: reached through it, and a failure to
+    // resolve throws here rather than skipping.
+    const web = createRequire(join(__dirname, '..', '..', 'web', 'package.json'));
+    const lightningcss = createRequire(web.resolve('vite'))('lightningcss') as {
+      transform(o: {
+        filename: string;
+        code: Uint8Array;
+        minify: boolean;
+        targets: Record<string, number>;
+      }): { code: Uint8Array };
+    };
+    const minify = (css: string) =>
+      new TextDecoder().decode(
+        lightningcss.transform({
+          filename: 'addon.css',
+          code: new TextEncoder().encode(css),
+          minify: true,
+          targets: { chrome: 103 << 16 }
+        }).code
+      );
+    expect(minify(BAD)).toBe('.glass{-webkit-backdrop-filter:blur(8px)}');
+    expect(minify(GOOD)).toBe('.glass{backdrop-filter:blur(8px)}');
+  });
+
+  it('flags the prefixed-last rule at the winning line, and leaves the safe order alone', () => {
+    expect(prefixOrderHits(BAD)).toEqual([
+      {
+        line: 3,
+        rule: '.glass',
+        property: 'backdrop-filter',
+        prefixed: '-webkit-backdrop-filter'
+      }
+    ]);
+    expect(prefixOrderHits(GOOD)).toEqual([]);
+  });
+
+  it('reads -moz-, nested rules, at-rules and declarations around a nested block', () => {
+    const css = [
+      '/* .x { appearance: none; -webkit-appearance: none; } is prose */',
+      '@media (min-width: 1px) {',
+      '  .a { appearance: none; -moz-appearance: none; }',
+      '}',
+      '.b {',
+      '  user-select: none;',
+      '  &:hover { color: red; }',
+      '  -webkit-user-select: none;',
+      '}',
+      '.c { -webkit-user-select: none; user-select: none; -webkit-box-orient: vertical; }'
+    ].join('\n');
+    expect(prefixOrderHits(css).map((h) => [h.line, h.rule, h.prefixed])).toEqual([
+      [3, '.a', '-moz-appearance'],
+      [8, '.b', '-webkit-user-select']
+    ]);
+  });
+
+  it("names the add-on's file and rule, in a stylesheet and in a <style> block", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mica-prefix-'));
+    try {
+      mkdirSync(join(dir, 'src'));
+      writeFileSync(join(dir, 'src', 'addon.css'), BAD);
+      writeFileSync(
+        join(dir, 'src', 'Card.svelte'),
+        `<div class="glass">a</div>\n\n<style>\n${BAD}</style>\n`
+      );
+      const { violations } = checkAddonSources(collectFiles(['src'], dir), { cwd: dir });
+      expect(
+        violations
+          .filter((v) => v.rule === 'mica/prefix-order')
+          .map((v) => [v.file, v.line, v.message.split(' writes')[0]])
+      ).toEqual([
+        ['src/addon.css', 3, '.glass'],
+        ['src/Card.svelte', 6, '.glass']
+      ]);
+
+      writeFileSync(join(dir, 'src', 'addon.css'), GOOD);
+      writeFileSync(
+        join(dir, 'src', 'Card.svelte'),
+        `<div class="glass">a</div>\n<style>\n${GOOD}</style>\n`
+      );
+      const after = checkAddonSources(collectFiles(['src'], dir), { cwd: dir });
+      expect(after.violations.filter((v) => v.rule === 'mica/prefix-order')).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("holds the SDK's own stylesheets to it", () => {
+    for (const [name, css] of Object.entries(readSdkStylesheets())) {
+      expect(prefixOrderHits(css), name).toEqual([]);
+    }
   });
 });
