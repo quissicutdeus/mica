@@ -690,7 +690,7 @@ describe('the log gate', () => {
 
     const standalone = judgeFailures([keygen, planted, nophone], 'standalone');
     expect(standalone.unexpected).toEqual([planted, nophone]);
-    expect(standalone.excused.map((e) => e.count)).toEqual([1, 0, 0, 0, 0]);
+    expect(standalone.excused.map((e) => e.count)).toEqual([1, 0, 0, 0, 0, 0]);
 
     // An entry is the mode's only: esx expects the dropped notification, not the keygen refusal.
     const esx = judgeFailures([keygen, planted, nophone], 'esx');
@@ -699,6 +699,24 @@ describe('the log gate', () => {
     expect(esx.excused[0]?.count).toBe(1);
 
     expect(judgeFailures([], 'qbx')).toEqual({ unexpected: [], excused: [] });
+  });
+
+  it("excuses the Store's own warning for the redirected catalog, as hoth printed it", () => {
+    // Verbatim from hoth's first gated run (MICA-492, run 1974), through the tap.
+    const t = new ConsoleTap('script:mica-integration');
+    t.push(
+      'script:mica',
+      'Warning: [micaOS] add-on catalog https://127.0.0.1:33577/addons/moved.json is unavailable: fetch failed: unexpected redirect\n'
+    );
+    // failing.json's warning has no failure word and is not at error level: never kept.
+    t.push(
+      'script:mica',
+      'Warning: [micaOS] add-on catalog https://127.0.0.1:33577/addons/failing.json is unavailable: the host answered 500\n'
+    );
+    expect(t.failures()).toHaveLength(1);
+    expect(judgeFailures(t.failures(), 'standalone').unexpected).toEqual([]);
+    // Standalone's alone: the http scenarios do not run in qbx or esx.
+    expect(judgeFailures(t.failures(), 'qbx').unexpected).toHaveLength(1);
   });
 
   it('does not excuse a line an entry only resembles', () => {
@@ -711,11 +729,14 @@ describe('the log gate', () => {
           '[micamedia] upload to cdn.example failed (500); the photo was stored in the database instead.'
         ),
         line('[mica] something else; [micahttp] webhook: the post to x failed: y'),
-        line('[micahttp] catalog: https://x/addons/catalog.json (custom) is unavailable: 500')
+        line('[micahttp] catalog: https://x/addons/catalog.json (custom) is unavailable: 500'),
+        line(
+          '[micaOS] add-on catalog https://127.0.0.1:1/addons/catalog.json is unavailable: fetch failed: unexpected redirect'
+        )
       ],
       'standalone'
     );
-    expect(unexpected).toHaveLength(4);
+    expect(unexpected).toHaveLength(5);
   });
 
   it('names, for every entry, scenarios that exist and run in its modes, with a reason', () => {

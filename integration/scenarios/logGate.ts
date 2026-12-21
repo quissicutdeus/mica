@@ -78,6 +78,19 @@ export const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
       'micahttp says it is unavailable at error level (OutboundHttp.ts reportCatalog)'
   },
   {
+    // Seen on hoth's first gated run (run 1974): the same refused fetch as the entry above, said
+    // a second time by the Store's own fetch (`warnFailure` in Store.ts), which warns on every
+    // failed catalog fetch. Only the redirect is a failure line: failing.json's reason there is
+    // 'the host answered 500', at warn level with no failure word, so it is never kept.
+    match:
+      /^\[micaOS\] add-on catalog https:\/\/127\.0\.0\.1:\d+\/addons\/moved\.json is unavailable: fetch failed: unexpected redirect$/,
+    modes: ['standalone'],
+    scenarios: ['http-micahttp-catalog-fetches-from-the-sink'],
+    reason:
+      'the local catalog redirects on purpose and the Store refuses to follow it; its fetch ' +
+      'warns that the catalog is unavailable with the fetch failure (Store.ts warnFailure)'
+  },
+  {
     match: /^\[micahttp\] webhook: the post to \S+ failed: /,
     modes: ['standalone'],
     scenarios: ['http-micahttp-webhook-refuses-a-redirect'],
