@@ -64,6 +64,28 @@ describe('Dock', () => {
     expect(queryByText('Swipe up for apps')).toBeNull();
   });
 
+  it('shapes every slot by the icon-shape setting, and only while one is chosen', async () => {
+    // MICA-444. Each slot scopes `--radius-box` to its own subtree, where the tile is the one
+    // thing reading it. The rounded square sets nothing, so the phone's token still applies.
+    const { iconShapeSetting, setIconShape } = await import('./state/iconShape');
+    iconShapeSetting.set('');
+    const { container } = render(Dock, { props: { openApp: () => {} } });
+    const slots = () => Array.from(container.querySelectorAll<HTMLElement>('[data-dock-index]'));
+    expect(slots().map((slot) => slot.style.getPropertyValue('--radius-box'))).toEqual([
+      '',
+      '',
+      '',
+      ''
+    ]);
+
+    setIconShape('circle');
+    await Promise.resolve();
+    expect(slots().every((slot) => slot.style.getPropertyValue('--radius-box') === '50%')).toBe(
+      true
+    );
+    iconShapeSetting.set('');
+  });
+
   it('hides the hint immediately when already seen', () => {
     appDrawerHintSeen.set(true);
     const { queryByText } = render(Dock, { props: { openApp: () => {} } });

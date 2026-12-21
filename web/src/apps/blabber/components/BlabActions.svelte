@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
-  import { useLocale } from '@mica/sdk';
+  import { useLocale, formatNumber } from '@mica/sdk';
   import type { BlabEngagement } from '@mica/shared/types';
 
   /**
@@ -35,7 +35,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   const { t } = useLocale();
 
-  const count = (n?: number) => (n && n > 0 ? String(n) : '');
+  const count = (n?: number) => (n && n > 0 ? formatNumber(n) : '');
 
   /**
    * The count is drawn inside the button, so it is part of what the button is called

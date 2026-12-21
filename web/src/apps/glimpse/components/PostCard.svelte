@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
-  import { Avatar, formatDate, ReportDialog, useLocale, initialsOf } from '@mica/sdk';
+  import { Avatar, formatDate, ReportDialog, useLocale, initialsOf, formatNumber } from '@mica/sdk';
   import type { GlimpseEngagement, GlimpsePost, ReactionSummary } from '@mica/shared/types';
   import { LIKE } from '../store';
   import Carousel from './Carousel.svelte';
@@ -198,7 +198,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       class:text-error={liked}
       aria-label={$t('glimpse.actionCount', {
         action: liked ? $t('glimpse.unlike') : $t('glimpse.like'),
-        count: likeCount
+        count: formatNumber(likeCount)
       })}
       aria-pressed={liked}
       data-testid="glimpse-like"
@@ -218,7 +218,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           d="M12 20s-7-4.35-7-9.5A4.5 4.5 0 0 1 12 7.8 4.5 4.5 0 0 1 19 10.5c0 5.15-7 9.5-7 9.5Z"
         />
       </svg>
-      <span data-testid="glimpse-like-count">{likeCount}</span>
+      <span data-testid="glimpse-like-count">{formatNumber(likeCount)}</span>
     </button>
 
     <button
@@ -226,7 +226,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       class="hover:text-primary duration-short ease-standard flex cursor-pointer items-center gap-1.5 transition-colors disabled:cursor-default"
       aria-label={$t('glimpse.actionCount', {
         action: $t('glimpse.comments'),
-        count: commentCount
+        count: formatNumber(commentCount)
       })}
       disabled={!onopen}
       onclick={() => onopen?.(post)}
@@ -245,7 +245,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           d="M8 10.5h8M8 14h5m-5 6.5 3-3h5.5a3 3 0 0 0 3-3v-6a3 3 0 0 0-3-3h-9a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3H8v3Z"
         />
       </svg>
-      <span data-testid="glimpse-comment-count">{commentCount}</span>
+      <span data-testid="glimpse-comment-count">{formatNumber(commentCount)}</span>
     </button>
   </div>
 
@@ -263,7 +263,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       class="text-on-surface-variant text-body-small cursor-pointer px-3 pt-1 hover:underline"
       onclick={() => onopen(post)}
     >
-      {$t('glimpse.viewComments', { count: commentCount })}
+      {$t('glimpse.viewComments', { count: formatNumber(commentCount) })}
     </button>
   {/if}
 </article>

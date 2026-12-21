@@ -5,7 +5,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
-  import { EmptyState, useLocale, type UIConversation, type UIMessage } from '@mica/sdk';
+  import {
+    EmptyState,
+    useLocale,
+    type UIConversation,
+    type UIMessage,
+    formatNumber
+  } from '@mica/sdk';
 
   const { t } = useLocale();
   import type { ReactionSummary } from '@mica/shared/types';
@@ -90,7 +96,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </span>
           <span>{$t('messages.loadingOlderMessages')}</span>
         {:else if hiddenCount > 0}
-          <span>{$t('messages.loadOlderMessages', { count: hiddenCount })}</span>
+          <span>{$t('messages.loadOlderMessages', { count: formatNumber(hiddenCount) })}</span>
         {:else}
           <span>{$t('messages.loadOlderMessagesPage')}</span>
         {/if}
@@ -105,7 +111,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <span
           class="border-primary text-primary shadow-elevation-2 text-label-small rounded-box border bg-blue-950/90 px-3 py-1 tracking-wider uppercase"
         >
-          {$t('messages.unreadMessages', { count: unreadCount })}
+          {$t('messages.unreadMessages', { count: formatNumber(unreadCount) })}
         </span>
         <div class="bg-primary h-px flex-1"></div>
       </div>

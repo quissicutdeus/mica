@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
-  import { Button, formatCurrency, useAppAction, useLocale } from '@mica/sdk';
+  import { Button, formatCurrency, useAppAction, useLocale, formatNumber } from '@mica/sdk';
   import { useHodlr, buyPriceOf, sellPriceOf } from '../store';
 
   let { side, onback }: { side: 'buy' | 'sell'; onback: () => void } = $props();
@@ -96,7 +96,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   {#if side === 'sell'}
     <p class="text-on-surface-variant text-body-small">
-      {$t('hodlr.youHoldAmount', { quantity: maxSell })}
+      {$t('hodlr.youHoldAmount', { quantity: formatNumber(maxSell) })}
     </p>
   {/if}
 

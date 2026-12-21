@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ToFrame, ToShell, HydratePayload } from './messages';
+import { numberFormat, toNumberFormat } from '../seam/numberFormat';
 
 // MICA-16 step 4: the iframe's one door to the shell — a single postMessage channel to
 // window.parent, with reply/push/callback/theme/storage routing over it.
@@ -64,6 +65,13 @@ export function createClientTransport(win: Window = window): ClientTransport {
         break;
       case 'storage':
         for (const cb of storageCbs) cb(msg.snapshot);
+        break;
+      // MICA-445. Straight into the seam rather than through an `on…` registration: the
+      // store has one reader, the SDK's own formatters, and nothing for boot to wire. Kept
+      // off `ClientTransport` so no transport stand-in has to grow a method for it.
+      // Sanitized, as `setConstants` does: it arrived over `postMessage`.
+      case 'numberFormat':
+        numberFormat.set(toNumberFormat(msg.value));
         break;
       case 'props':
         for (const cb of propsCbs) cb(msg.props);

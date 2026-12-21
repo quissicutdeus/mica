@@ -15,6 +15,7 @@ export function displayWrite(): Twin {
     // Wired for shape only: `FACET_MEMBERS` does not name them, so the shell refuses them.
     setFrame: fn('displayWrite', [], 'setFrame'),
     setFrameColor: fn('displayWrite', [], 'setFrameColor'),
+    setIconShape: fn('displayWrite', [], 'setIconShape'),
     setMotionPreference: fn('displayWrite', [], 'setMotionPreference'),
     setHomeGridSize: fn('displayWrite', [], 'setHomeGridSize')
   };

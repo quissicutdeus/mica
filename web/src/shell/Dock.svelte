@@ -17,6 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { appVisible } from './state/appVisibility';
   import { dockAppIds, dockSlotCount } from './state/dock';
   import { iconDragState } from './state/iconDrag';
+  import { iconRadius } from './state/iconShape';
   import {
     openDrawer,
     isDrawerOpen,
@@ -131,7 +132,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   style="grid-template-columns: repeat({$dockSlotCount}, 1fr);"
 >
   {#each slots as slot (slot.index)}
-    <div data-dock-index={slot.index} class="flex items-center justify-center">
+    <div
+      data-dock-index={slot.index}
+      class="flex items-center justify-center"
+      style:--radius-box={$iconRadius}
+    >
       {#if slot.manifest}
         <AppIcon
           name={slot.manifest.name}

@@ -20,7 +20,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     useNotificationSettingsWrite,
     AppIconTile,
     type AppManifest,
-    flattenTile
+    flattenTile,
+    formatNumber
   } from '@mica/sdk';
 
   /**
@@ -85,7 +86,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       ? $t('settings.appInfo.nothingStored')
       : bytes < 1024
         ? `${bytes} B`
-        : `${(bytes / 1024).toFixed(1)} KB`
+        : `${formatNumber(bytes / 1024, 1)} KB`
   );
 
   const clear = async (): Promise<void> => {

@@ -1161,6 +1161,8 @@ const BASELINE_EXPORTS: Record<string, string[]> = {
     'formatCurrency',
     'formatDate',
     'formatDuration',
+    // MICA-445: the number formatter that follows the player's choice. Recorded when added.
+    'formatNumber',
     'formatRelativeTime',
     'formatTime',
     'formatTimestamp',
@@ -1419,6 +1421,8 @@ const BASELINE_EXPORTS: Record<string, string[]> = {
     'formatCurrency',
     'formatDate',
     'formatDuration',
+    // MICA-445: the number formatter that follows the player's choice. Recorded when added.
+    'formatNumber',
     'formatRelativeTime',
     'formatTime',
     'formatTimestamp',
@@ -2145,18 +2149,30 @@ const BASELINE_HOOK_RETURNS: Record<string, string[]> = {
     'phoneScale',
     'reducedMotion'
   ],
+  // MICA-444: `setIconShape` recorded when added, Settings-only like `setFrame`.
   useDisplayWrite: [
     'setDisplaySize',
     'setFrame',
     'setFrameColor',
     'setHomeGridSize',
+    'setIconShape',
     'setMotionPreference'
   ],
   useHighscores: ['getLeaderboard', 'submitScore'],
   useJobs: ['fetchJobs', 'jobs', 'jobsLoaded', 'setActiveJob', 'setDuty'],
   useKeybinds: ['bindings', 'findConflict', 'groups', 'onKeybind'],
   useKeybindsWrite: ['resetBindings', 'setBinding'],
-  useLocale: ['availableLocales', 'locale', 'plural', 'setLocale', 't'],
+  // MICA-445: `numberFormat` and `setNumberFormat` recorded when added, Settings-only like
+  // `setLocale`.
+  useLocale: [
+    'availableLocales',
+    'locale',
+    'numberFormat',
+    'plural',
+    'setLocale',
+    'setNumberFormat',
+    't'
+  ],
   useLocation: ['setWaypoint', 'shareLocation'],
   useLockScreen: ['autoLockPolicy', 'autoLockPolicyChoices', 'hasPasscode'],
   useLockScreenWrite: ['clearPasscode', 'setAutoLockPolicy', 'setPasscode'],
@@ -2447,9 +2463,12 @@ const ADD_ON_HOOK_OMISSIONS: Record<string, string[]> = {
     'payInvoice',
     'sendMoney'
   ],
-  useDisplayWrite: ['setFrame', 'setFrameColor'],
+  // MICA-444: `setIconShape` joins the frame setters, never on the add-on barrel.
+  useDisplayWrite: ['setFrame', 'setFrameColor', 'setIconShape'],
   useKeybindsWrite: ['resetBindings', 'setBinding'],
-  useLocale: ['setLocale'],
+  // MICA-445: `numberFormat` and `setNumberFormat` join `setLocale`, never on the add-on
+  // barrel.
+  useLocale: ['numberFormat', 'setLocale', 'setNumberFormat'],
   useLockScreenWrite: ['clearPasscode', 'setAutoLockPolicy', 'setPasscode'],
   useMail: ['addReceivedMail'],
   useMessages: ['addReceivedMessage'],
@@ -3055,6 +3074,8 @@ const BASELINE_SIGNATURES: Record<string, Record<string, string[]>> = {
     formatCurrency: ['(amount: number) => string'],
     formatDate: ['(isoString?: Date | number | string | undefined) => string'],
     formatDuration: ['(totalSeconds: number) => string'],
+    // MICA-445: published with this signature; an addition.
+    formatNumber: ['(value: number, decimals?: number | undefined) => string'],
     formatRelativeTime: ['(dateStr: Date | string, t?: Translate | undefined) => string'],
     formatTime: [
       '(isoString?: Date | number | string | undefined, override24Hour?: boolean | undefined) => string'
@@ -3142,8 +3163,10 @@ const BASELINE_SIGNATURES: Record<string, Record<string, string[]>> = {
     useDisplay: [
       '() => { device: Readable<"phone" | "tablet">; frame: Readable<{ width: number; height: number; }>; displaySize: Writable<number>; displaySizeDefault: number; phoneScale: Readable<number>; phoneBox: Readable<{ width: number; height: number; }>; isSizeLimited: Readable<boolean>; motionPreference: Writable<MotionPreference>; motionPreferenceDefault: MotionPreference; reducedMotion: Readable<boolean>; homeGridColumns: Writable<number>; homeGridRows: Writable<number>; homeGridColumnsDefault: number; homeGridColumnsMin: number; homeGridColumnsMax: number; homeGridRowsDefault: number; homeGridRowsMin: number; homeGridRowsMax: number; }'
     ],
+    // MICA-444: cosmetic. `setIconShape` is added to the object and omitted from it again,
+    // so what an add-on can name is exactly what it was and every call still compiles.
     useDisplayWrite: [
-      '() => Omit<{ setDisplaySize: (size: number) => void; setFrame: (id: string) => void; setFrameColor: (id: string) => void; setMotionPreference: (preference: MotionPreference) => void; setHomeGridSize: (columns: number, rows: number) => void; }, "setFrame" | "setFrameColor">'
+      '() => Omit<{ setDisplaySize: (size: number) => void; setFrame: (id: string) => void; setFrameColor: (id: string) => void; setIconShape: (shape: string) => void; setMotionPreference: (preference: MotionPreference) => void; setHomeGridSize: (columns: number, rows: number) => void; }, "setFrame" | "setFrameColor" | "setIconShape">'
     ],
     useHighscores: [
       '() => { submitScore: (app: string, score: number) => Promise<void>; getLeaderboard: (app: string) => Promise<LeaderboardEntry[]>; }'
@@ -3157,8 +3180,10 @@ const BASELINE_SIGNATURES: Record<string, Record<string, string[]>> = {
     useKeybindsWrite: [
       '() => Omit<{ setBinding: (actionId: string, key: string) => void; resetBindings: () => void; }, "resetBindings" | "setBinding">'
     ],
+    // MICA-445: cosmetic, on the same terms — `numberFormat` and `setNumberFormat` are added
+    // and omitted again.
     useLocale: [
-      '() => Omit<{ locale: Readable<string>; setLocale: (next: string) => void; t: Readable<Translate>; plural: (key: string, count: number, params?: Readonly<Record<string, number | string>> | undefined) => string; availableLocales: () => string[]; }, "setLocale">'
+      '() => Omit<{ locale: Readable<string>; setLocale: (next: string) => void; numberFormat: Readable<string>; setNumberFormat: (next: string) => void; t: Readable<Translate>; plural: (key: string, count: number, params?: Readonly<Record<string, number | string>> | undefined) => string; availableLocales: () => string[]; }, "numberFormat" | "setLocale" | "setNumberFormat">'
     ],
     useLocation: [
       '() => { shareLocation: () => Promise<{ id: number; media: MediaPreview; }>; setWaypoint: (x: number, y: number) => Promise<void>; }'

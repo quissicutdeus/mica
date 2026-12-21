@@ -971,6 +971,15 @@ then on.
 
 ### Added
 
+**Players choose their app icon shape and how numbers are written (MICA-444,
+MICA-445).** Settings > Display has an App Icons choice: rounded (as before),
+circle, squircle or square, applied to the home screen, dock, app drawer,
+folders and a dragged icon. Settings > Language has a Number Format choice:
+automatic (follow the language, as before), 1,234.5 or 1.234,5. It applies to
+amounts of money, sizes, multipliers and counts that can pass 999, in built-in
+apps and in add-ons, including one already open; ids, years and similar whole
+numbers are left alone. Both are per-player settings with nothing to configure.
+
 **mCoin jumps on a big Marketplace sale, or when a resource asks (MICA-148).**
 Selling a Marketplace listing priced at least `mica_hodlr_sale_jump_min`
 (default `50000`) that stayed up at least 30 minutes moves mCoin once, up or
@@ -2121,6 +2130,18 @@ Everything above is written for a server owner. This part is not. It is for
 somebody maintaining a `core: false` add-on outside this repo, and it answers
 one question: does that bundle still compile against this release, and does its
 manifest still ask for the right things.
+
+**`formatNumber(value, decimals?)` is new, and numbers follow the player's
+choice (MICA-445).** It is exported beside `formatCurrency` from `@mica/sdk`,
+groups thousands and writes the decimal mark the player chose in Settings >
+Language, falling back to the language; `decimals` fixes the fraction digits
+like `toFixed` and is clamped to 0–20, the range the game's Chromium 103
+accepts. `formatCurrency` and `t()` follow the same choice: a `plural` count is
+grouped, a non-integer parameter gets the chosen decimal mark, and an integer
+parameter prints exactly as before, so an id stays an id. An open add-on follows
+a change without reloading. Nothing breaks: rebuild to pick it up, and pass a
+quantity that can reach 1000 through `plural` or `formatNumber` if you want it
+grouped. No permission changed, and the contract version is unchanged.
 
 **You can now unit-test a screen that calls SDK hooks (MICA-398).**
 `@mica/sdk/dev` exports `mountAddon(App, { manifest, mock })`, with the types

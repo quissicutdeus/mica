@@ -5,7 +5,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
-  import { EmptyState, Skeleton, formatCurrency, onAppForeground, useLocale } from '@mica/sdk';
+  import {
+    EmptyState,
+    Skeleton,
+    formatCurrency,
+    onAppForeground,
+    useLocale,
+    formatNumber
+  } from '@mica/sdk';
   import { useHodlr, buyPriceOf, sellPriceOf } from '../store';
   import Chart from './Chart.svelte';
 
@@ -84,7 +91,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="bg-surface-container rounded-box p-4">
       <p class="text-on-surface-variant text-body-small">{$t('hodlr.youHold')}</p>
       <p class="text-on-surface text-title-medium">
-        {$t('hodlr.holdingAmount', { quantity: $portfolioStore.quantity })}
+        {$t('hodlr.holdingAmount', { quantity: formatNumber($portfolioStore.quantity) })}
       </p>
       {#if open}
         <p class="text-on-surface-variant text-body-medium">

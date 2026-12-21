@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { AppPermission } from '../../manifest';
+import type { NumberFormat } from '../seam/numberFormat';
 
 // MICA-16 step 4: the postMessage wire format between the shell and a sandboxed add-on iframe.
 
@@ -84,6 +85,12 @@ export interface AddOnConstants {
    * `iframe/shims/time.ts`.
    */
   clock: { is24Hour: boolean };
+  /**
+   * MICA-445: the player's number format, read synchronously by `formatCurrency` for the
+   * same reason as `clock`. Optional because a shell older than it sends none, which reads
+   * as `''`, "follow the language".
+   */
+  numberFormat?: NumberFormat;
 }
 
 export type ToFrame =
@@ -110,6 +117,12 @@ export type ToFrame =
   | { kind: 'push'; id: number; value: unknown }
   | { kind: 'callback'; cb: number; args: unknown[] }
   | { kind: 'theme'; css: string }
+  /**
+   * MICA-445: the player changed their number format while this frame was open. The first
+   * value is `constants.numberFormat` at hydrate; this keeps an open frame current, the way
+   * `theme` does. A frame older than it ignores the kind.
+   */
+  | { kind: 'numberFormat'; value: string }
   | { kind: 'storage'; snapshot: Record<string, string> }
   | { kind: 'props'; props: Record<string, unknown> };
 

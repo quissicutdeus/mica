@@ -8,6 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import AppIcon from '../../../sdk/ui/AppIcon.svelte';
   import { flattenTile } from '../../../sdk/manifest';
   import { iconDragState } from './state/iconDrag';
+  import { iconRadius } from './state/iconShape';
   import { frame } from './state/device';
 
   let state = $derived($iconDragState);
@@ -48,6 +49,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   <div
     data-testid="drag-ghost"
     class="pointer-events-none fixed z-70 opacity-85"
+    style:--radius-box={$iconRadius}
     style="left: {point.x}px; top: {point.y}px; transform: translate(-50%, -50%);"
   >
     <AppIcon

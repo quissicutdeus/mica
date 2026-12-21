@@ -12,6 +12,7 @@ import {
   type Messages
 } from '../../../../sdk/i18n';
 import { effectiveLocale, setLocale } from '../../shell/state/locale';
+import { numberFormatSetting, setNumberFormat } from '../../shell/state/numberFormat';
 
 type Catalogs = Readonly<Record<string, Catalog>>;
 
@@ -75,7 +76,15 @@ function catalogsStore(appId: string | undefined): Readable<Catalogs> {
  * `APP_SCOPED_FACETS`, so `catalogs` can only ever be a frame's own namespace and `ui`.
  */
 export function localeFacet(appId?: string) {
-  return { locale: effectiveLocale, setLocale, catalogs: catalogsStore(appId) };
+  // MICA-445: `numberFormat` and `setNumberFormat` are Settings-only, refused to add-ons by
+  // `FACET_MEMBERS` like `setLocale`; the setter is validated in `numberFormat.ts`.
+  return {
+    locale: effectiveLocale,
+    setLocale,
+    numberFormat: numberFormatSetting,
+    setNumberFormat,
+    catalogs: catalogsStore(appId)
+  };
 }
 
 registerFacet('locale', localeFacet);

@@ -10,7 +10,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     ChevronRightIcon,
     SettingsSection,
     usePhoneNotification,
-    useLocale
+    useLocale,
+    formatNumber
   } from '@mica/sdk';
   import { onMount } from 'svelte';
   import { PRIVACY_DELETE_CONFIRMATION } from '@mica/shared/contracts/privacy';
@@ -142,9 +143,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         {#if cat.rows.length === 0}
           {$t('settings.yourData.notIncluded')}
         {:else if cat.truncated === 'rows'}
-          {$t('settings.yourData.truncatedRows', { shown: cat.rows.length })}
+          {$t('settings.yourData.truncatedRows', { shown: formatNumber(cat.rows.length) })}
         {:else}
-          {$t('settings.yourData.truncatedSize', { shown: cat.rows.length })}
+          {$t('settings.yourData.truncatedSize', { shown: formatNumber(cat.rows.length) })}
         {/if}
       </span>
     {/if}
@@ -246,12 +247,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </p>
         <div class="text-body-medium space-y-1">
           <p class="text-on-surface" data-testid="your-data-removed">
-            {$t('settings.yourData.removed', { count: result.removed })}
+            {$t('settings.yourData.removed', { count: formatNumber(result.removed) })}
           </p>
           <p class="text-on-surface" data-testid="your-data-kept">
             {result.kept === null
               ? $t('settings.yourData.keptUnknown')
-              : $t('settings.yourData.kept', { count: result.kept })}
+              : $t('settings.yourData.kept', { count: formatNumber(result.kept) })}
           </p>
         </div>
         {#if outcome === 'partial'}

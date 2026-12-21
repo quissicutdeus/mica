@@ -5,7 +5,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <script lang="ts">
-  import { SearchBar, SegmentedControl, EmptyState, Skeleton, useLocale } from '@mica/sdk';
+  import {
+    SearchBar,
+    SegmentedControl,
+    EmptyState,
+    Skeleton,
+    useLocale,
+    formatNumber
+  } from '@mica/sdk';
   import { useBlabber } from '../store';
   import BlabRow from './BlabRow.svelte';
 
@@ -153,7 +160,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <span class="text-on-surface text-body-medium">#{tagRow.tag}</span>
           <span class="text-on-surface-variant text-body-small">
-            {$t('blabber.tagUses', { uses: tagRow.uses })}
+            {$t('blabber.tagUses', { uses: formatNumber(tagRow.uses) })}
           </span>
         </button>
       {/each}

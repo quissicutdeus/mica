@@ -10,6 +10,7 @@ import { compactGridToCurrentCapacity, itemsBeyondCapacity } from '../../shell/s
 import { setMotionPreference } from '../../shell/state/motion';
 import { toast } from '../../shell/state/toast';
 import { setFrame, setFrameColor } from '../../shell/state/phoneFrame';
+import { setIconShape } from '../../shell/state/iconShape';
 
 /**
  * Implementation of the `useDisplayWrite` facet — see the `useDisplayWrite` hook doc for
@@ -24,6 +25,8 @@ export function displayWrite() {
     // MICA-236. Validated in `phoneFrame.ts`; refused to add-ons by `FACET_MEMBERS`.
     setFrame,
     setFrameColor,
+    // MICA-444. Validated in `iconShape.ts`; refused to add-ons by `FACET_MEMBERS`.
+    setIconShape,
     /**
      * Applies a new grid size and reflows anything the shrink pushed out of bounds. The
      * setter alone would leave those items structurally valid but unreachable — a shrink

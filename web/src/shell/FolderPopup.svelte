@@ -17,6 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { appVisible } from './state/appVisibility';
   import { homeGridItems, openFolderId, renameFolder, type HomeGridFolder } from './state/homeGrid';
   import { descriptor } from './state/device';
+  import { iconRadius } from './state/iconShape';
   import {
     iconDragState,
     resolveDropAtPoint,
@@ -142,7 +143,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         style="grid-template-columns: repeat({$descriptor.launcher.drawerColumns}, 1fr);"
       >
         {#each visibleApps as app (app.id)}
-          <div use:attachIcon={app.id}>
+          <div use:attachIcon={app.id} style:--radius-box={$iconRadius}>
             <AppIcon
               name={app.name}
               badgeSuppressed={!$badgeAllowed(app.id)}

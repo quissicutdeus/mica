@@ -20,7 +20,9 @@ const service = vi.hoisted(() => ({ call: vi.fn() }));
  */
 vi.mock('@mica/sdk', async () => {
   const { t, registerMessages } = await import('../../../../sdk/i18n');
-  return { useService: () => ({ call: service.call }), t, registerMessages };
+  // MICA-445: the over-sell message writes the holding through `formatNumber`.
+  const { formatNumber } = await import('../../../../sdk/utils');
+  return { useService: () => ({ call: service.call }), t, registerMessages, formatNumber };
 });
 
 import { registerMessages } from '@mica/sdk';

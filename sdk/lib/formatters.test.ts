@@ -13,6 +13,13 @@ import '../../web/src/host/registerFacets';
 import { afterEach, describe, it, expect } from 'vitest';
 import { get } from 'svelte/store';
 import { locale, t } from '../i18n';
+import { numberFormat, toNumberFormat } from '../host/seam/numberFormat';
+import { constants, setConstants } from '../host/iframe/constants';
+import type { AddOnConstants } from '../host/iframe/messages';
+import { formatCurrency as fromIndex } from '../index';
+import { formatCurrency as fromAddon } from '../addon';
+import { formatNumber as numberFromIndex } from '../index';
+import { formatNumber as numberFromAddon } from '../addon';
 import {
   formatCurrency,
   formatDate,
@@ -28,6 +35,93 @@ describe('formatters utility module', () => {
       expect(formatCurrency(1234567.89)).toBe('1,234,567.89');
       expect(formatCurrency(0)).toBe('0.00');
       expect(formatCurrency(50)).toBe('50.00');
+    });
+  });
+
+  // MICA-445. The player's number-format choice, not the language, decides the separators.
+  describe('formatCurrency follows the number-format choice', () => {
+    afterEach(() => {
+      numberFormat.set('');
+      locale.set('en');
+    });
+
+    it('flips with the choice, through both barrels', () => {
+      for (const [barrel, format] of [
+        ['@mica/sdk', fromIndex],
+        ['@mica/sdk (add-on bundle)', fromAddon]
+      ] as const) {
+        numberFormat.set('en');
+        expect(format(1234.5), barrel).toBe('1,234.50');
+        numberFormat.set('de');
+        expect(format(1234.5), barrel).toBe('1.234,50');
+        numberFormat.set('');
+        expect(format(1234.5), barrel).toBe('1,234.50');
+      }
+    });
+
+    it('flips formatNumber with the choice, through both barrels', () => {
+      for (const [barrel, format] of [
+        ['@mica/sdk', numberFromIndex],
+        ['@mica/sdk (add-on bundle)', numberFromAddon]
+      ] as const) {
+        numberFormat.set('en');
+        expect(format(1234.5), barrel).toBe('1,234.5');
+        expect(format(1.5, 2), barrel).toBe('1.50');
+        expect(format(1536, 0), barrel).toBe('1,536');
+        numberFormat.set('de');
+        expect(format(1234.5), barrel).toBe('1.234,5');
+        expect(format(1.5, 2), barrel).toBe('1,50');
+        expect(format(1.25, 1), barrel).toBe('1,3');
+        numberFormat.set('');
+        locale.set('de');
+        expect(format(1.5, 1), barrel).toBe('1,5');
+        locale.set('en');
+      }
+    });
+
+    it('clamps decimals to what Chromium 103 accepts, rather than throwing in a render', () => {
+      numberFormat.set('en');
+      for (const format of [numberFromIndex, numberFromAddon]) {
+        expect(format(1.5, 21)).toBe(format(1.5, 20));
+        expect(format(1.5, 21)).toBe('1.' + '5'.padEnd(20, '0'));
+        expect(format(1.5, 25)).toBe(format(1.5, 20));
+        expect(format(1.5, -1)).toBe('2');
+        expect(format(1.5, -1)).toBe(format(1.5, 0));
+        expect(format(1.23456, Number.NaN)).toBe(format(1.23456));
+        expect(format(1.23456, Number.NaN)).toBe('1.235');
+        expect(format(1.5, 2.7)).toBe('1.50');
+        expect(format(1.5, Infinity)).toBe(format(1.5, 20));
+      }
+    });
+
+    it('overrides the language for numbers only, both ways', () => {
+      locale.set('de');
+      expect(formatCurrency(1234.5)).toBe('1.234,50'); // '' follows the language
+      numberFormat.set('en');
+      expect(formatCurrency(1234.5)).toBe('1,234.50');
+      expect(get(locale)).toBe('de');
+      locale.set('en');
+      numberFormat.set('de');
+      expect(formatCurrency(1234.5)).toBe('1.234,50');
+    });
+
+    it("takes a frame's choice from the shell's hydrate constants", () => {
+      const base = { clock: { is24Hour: false } } as unknown as AddOnConstants;
+      setConstants({ ...base, numberFormat: 'de' });
+      expect(fromAddon(1234.5)).toBe('1.234,50');
+      // A shell older than MICA-445 sends none: follow the language.
+      setConstants(base);
+      expect(fromAddon(1234.5)).toBe('1,234.50');
+      expect(constants()).toBe(base);
+    });
+
+    it('refuses a value it does not know, rather than formatting under it', () => {
+      expect(toNumberFormat('fr')).toBe('');
+      expect(toNumberFormat(1)).toBe('');
+      expect(toNumberFormat('de')).toBe('de');
+      const base = { clock: { is24Hour: false } } as unknown as AddOnConstants;
+      setConstants({ ...base, numberFormat: 'xx' as never });
+      expect(formatCurrency(1234.5)).toBe('1,234.50');
     });
   });
 

@@ -14,8 +14,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
    * language, then English. Names are the language's own, from `Intl.DisplayNames`, so a
    * player who cannot read the current language can still find theirs.
    */
-  import { SettingsSection, useLocale } from '@mica/sdk';
-  import { localeSetting } from '../locale';
+  import { SegmentedControl, SettingsSection, useLocale } from '@mica/sdk';
+  import {
+    NUMBER_FORMAT_CHOICES,
+    chooseNumberFormat,
+    localeSetting,
+    numberFormatSetting
+  } from '../locale';
 
   const { locale, setLocale, t, availableLocales } = useLocale();
 
@@ -33,6 +38,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     void $t;
     return availableLocales();
   });
+
+  /**
+   * How numbers and money are written (MICA-445), apart from the language: a German speaker
+   * on an English-language server, or the reverse. The two fixed choices are labelled by
+   * example, which reads the same in every language; only "Automatic" is translated.
+   */
+  const NUMBER_FORMAT_LABELS = $derived({
+    '': $t('settings.language.numberFormatAutomatic'),
+    en: '1,234.5',
+    de: '1.234,5'
+  });
+  const NUMBER_FORMAT_OPTIONS = $derived(
+    NUMBER_FORMAT_CHOICES.map((id) => ({ id, label: NUMBER_FORMAT_LABELS[id] }))
+  );
 </script>
 
 <div class="space-y-6 p-4">
@@ -67,6 +86,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           {/if}
         </button>
       {/each}
+    </div>
+  </SettingsSection>
+
+  <SettingsSection
+    title={$t('settings.language.numberFormat')}
+    footer={$t('settings.language.numberFormatFooter')}
+  >
+    <div class="flex flex-col gap-3 p-4" data-testid="number-format-picker">
+      <SegmentedControl
+        options={NUMBER_FORMAT_OPTIONS}
+        selected={$numberFormatSetting}
+        aria-label={$t('settings.language.numberFormatLabel')}
+        onchange={(id: string) => chooseNumberFormat(id)}
+      />
     </div>
   </SettingsSection>
 </div>

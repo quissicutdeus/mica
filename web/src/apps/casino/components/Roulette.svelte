@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { formatCurrency, useAppAction, useLocale } from '@mica/sdk';
+  import { formatCurrency, useAppAction, useLocale, formatNumber } from '@mica/sdk';
   import { bets, chip, config, lastBets, lastSpin, refusalMessage, spin } from '../store';
   import {
     addChip,
@@ -181,7 +181,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <!-- A chip is a denomination, not a sum: whole dollars and no grouping, because six
                  of them share one row and `formatCurrency`'s `$25,000.00` does not fit one
                  (MICA-415). Every total and result on this screen goes through it. -->
-            {$t('casino.chipValue', { amount: value })}
+            {$t('casino.chipValue', { amount: formatNumber(value) })}
           </button>
         {/each}
       </div>

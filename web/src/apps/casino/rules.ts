@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { formatNumber } from '@mica/sdk';
 import type { CasinoBet } from '@mica/shared/types';
 
 /**
@@ -186,8 +187,9 @@ export const elapsedFor = (multiplier: number): number =>
 export const crashPayout = (stake: number, multiplier: number): number =>
   Math.floor((stake * multiplier) / 100);
 
-/** `250` → `"2.50×"`. */
-export const formatMultiplier = (multiplier: number): string => `${(multiplier / 100).toFixed(2)}×`;
+/** `250` → `"2.50×"`, or `"2,50×"` under the player's number format (MICA-445). */
+export const formatMultiplier = (multiplier: number): string =>
+  `${formatNumber(multiplier / 100, 2)}×`;
 
 export const stakeProblem = (
   stake: number,

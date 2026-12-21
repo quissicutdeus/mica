@@ -41,7 +41,11 @@ export function locale(): Twin {
   return {
     locale: remote,
     catalogs: disk,
-    setLocale: fn('locale', [], 'setLocale')
+    setLocale: fn('locale', [], 'setLocale'),
+    // MICA-445: wired for shape only, like `setLocale`; `FACET_MEMBERS` names neither, so
+    // the shell refuses both. The frame's own formatting reads `constants.numberFormat`.
+    numberFormat: store('locale', [], 'numberFormat', ''),
+    setNumberFormat: fn('locale', [], 'setNumberFormat')
   };
 }
 

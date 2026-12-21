@@ -13,7 +13,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     useLocale,
     AppIconTile,
     type AppManifest,
-    flattenTile
+    flattenTile,
+    formatNumber
   } from '@mica/sdk';
 
   /**
@@ -47,7 +48,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     const bytes = appStorageBytes(app.id);
     if (bytes === 0) return $t('settings.apps.noStoredData');
     if (bytes < 1024) return $t('settings.apps.bytesStored', { bytes });
-    return $t('settings.apps.kilobytesStored', { kilobytes: (bytes / 1024).toFixed(1) });
+    return $t('settings.apps.kilobytesStored', { kilobytes: formatNumber(bytes / 1024, 1) });
   };
 </script>
 

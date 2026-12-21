@@ -27,6 +27,7 @@ import {
 } from '../../../../sdk/permissions';
 import { SDK_CONTRACT_VERSION } from '../../../../sdk/version';
 import { is24Hour as shellIs24Hour } from '../state/time';
+import { numberFormatSetting } from '../state/numberFormat';
 import { recordConsent, resetGrantsForTest } from '../state/addOnGrants';
 import { pushStorageToAddOns, __resetSettingsSync } from '../../host/settingsSync';
 import { lifecycle } from '../../host/facets/lifecycle';
@@ -207,6 +208,42 @@ describe('IframeHostServer', () => {
     const hydrate = posted[0] as Extract<ToFrame, { kind: 'hydrate' }>;
     expect(hydrate.payload.constants.clock).toEqual({ is24Hour: get(shellIs24Hour) });
     expect(typeof hydrate.payload.constants.clock.is24Hour).toBe('boolean');
+  });
+  it("hydrate carries the player's number format as a constant", () => {
+    // MICA-445, on the same terms as the clock above: `formatCurrency` reads it during the
+    // frame's first paint, before any subscribe reply could land.
+    numberFormatSetting.set('de');
+    const { posted, from } = server();
+    from({ kind: 'hello', appId: manifest.id });
+    const hydrate = posted[0] as Extract<ToFrame, { kind: 'hydrate' }>;
+    expect(hydrate.payload.constants.numberFormat).toBe('de');
+    numberFormatSetting.set('');
+  });
+  it('pushes a number-format change to a frame already open, and stops once disposed', () => {
+    // MICA-445: the constant above covers first paint; this covers the player switching the
+    // format in Settings while an add-on is on screen, which the language already did.
+    numberFormatSetting.set('');
+    const { s, posted, from } = server();
+    from({ kind: 'hello', appId: manifest.id });
+    const pushes = () => posted.filter((m) => m.kind === 'numberFormat');
+    // The feed starts after hello and repeats the constant first, harmlessly.
+    expect(pushes()).toEqual([{ kind: 'numberFormat', value: '' }]);
+
+    numberFormatSetting.set('de');
+    expect(pushes()[pushes().length - 1]).toEqual({ kind: 'numberFormat', value: 'de' });
+
+    s.dispose();
+    const before = pushes().length;
+    numberFormatSetting.set('en');
+    expect(pushes()).toHaveLength(before);
+    numberFormatSetting.set('');
+  });
+
+  it('starts no number-format feed for a frame that never said hello', () => {
+    const { posted } = server();
+    numberFormatSetting.set('de');
+    expect(posted.filter((m) => m.kind === 'numberFormat')).toEqual([]);
+    numberFormatSetting.set('');
   });
   it('hydrate storage keeps the full mica:<appId>:<key>, not stripped of its prefix', () => {
     // This suite's jsdom has no real `localStorage` (see `sdk/storage.test.ts`'s doc

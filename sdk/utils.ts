@@ -25,6 +25,7 @@ export {
   formatCurrency,
   formatDate,
   formatDuration,
+  formatNumber,
   formatRelativeTime,
   formatTime,
   formatTimestamp

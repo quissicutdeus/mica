@@ -335,6 +335,17 @@ export interface Facets {
   locale: (appId?: string) => {
     locale: Readable<string>;
     setLocale: (next: string) => void;
+    /**
+     * How numbers and money are formatted (MICA-445): `en` 1,234.5, `de` 1.234,5, '' follows
+     * the language. Anything else is ignored. Settings only, as `setLocale` is.
+     */
+    setNumberFormat: (next: string) => void;
+    /**
+     * MICA-445: the player's number-format choice as Settings shows it — '' when they made
+     * none. Settings only: not in the add-on member allowlist, and an add-on has no need of
+     * it, since `formatCurrency` already applies it.
+     */
+    numberFormat: Readable<string>;
     catalogs: Readable<Readonly<Record<string, Catalog>>>;
   };
   /**
@@ -603,6 +614,12 @@ export interface Facets {
     setFrame: (id: string) => void;
     /** MICA-236: the bezel colour (`black`, `graphite`, `silver`) or ''. Settings only, as above. */
     setFrameColor: (id: string) => void;
+    /**
+     * The home screen's icon shape (MICA-444): `rounded`, `circle`, `squircle` or `square`, or
+     * '' for the default rounded square. Anything else is ignored. Settings only: not in the
+     * add-on member allowlist.
+     */
+    setIconShape: (shape: string) => void;
     setMotionPreference: (preference: MotionPreference) => void;
     /**
      * Applies a new grid size and reflows anything the shrink pushed out of bounds. The

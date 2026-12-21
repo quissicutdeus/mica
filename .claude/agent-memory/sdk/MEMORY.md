@@ -66,5 +66,7 @@ in its own file and gets a line here.
 - [The dev mock missed the NUI seam](dev-mock-missed-the-nui-seam.md) —
   createCrudStore bypasses the service facet; a stand-in must cover both
   (MICA-398)
+- [Red proofs belong in a worktree](red-proof-in-shared-checkout.md) — an
+  in-place break fails teammates' concurrent suite runs (MICA-445)
 - [A linked template hides node_modules traps](linked-template-hides-node-modules-traps.md)
   — only the packed build sees Node refuse type stripping (MICA-461)

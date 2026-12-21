@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { get, writable } from 'svelte/store';
-import { t, useService } from '@mica/sdk';
+import { t, useService, formatNumber } from '@mica/sdk';
 import type { PricePoint } from '@mica/shared/types';
 
 /**
@@ -78,7 +78,7 @@ export const tradeFailureMessage = (reason: string, holding: number): string => 
   const translate = get(t);
   switch (reason) {
     case 'insufficient_holdings':
-      return translate('hodlr.failInsufficientHoldings', { holding });
+      return translate('hodlr.failInsufficientHoldings', { holding: formatNumber(holding) });
     case 'insufficient_funds':
       return translate('hodlr.failInsufficientFunds');
     case 'exceeds_limit':

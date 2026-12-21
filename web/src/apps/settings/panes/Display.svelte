@@ -18,6 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { DEVICES } from '@mica/shared/devices';
   import ThemeAndWallpaper from '../components/ThemeAndWallpaper.svelte';
   import FramePicker from '../components/FramePicker.svelte';
+  import { ICON_SHAPE_CHOICES, chooseIconShape, iconShapeSetting } from '../iconShape';
 
   const { t } = useLocale();
 
@@ -69,6 +70,21 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     { id: 'reduced', label: $t('settings.display.motionReduced') }
   ]);
 
+  /**
+   * The home screen's icon shape (MICA-444): the launcher, the dock, the drawer and folders.
+   * Rounded is the default and what an unset choice draws, so it is highlighted until the
+   * player picks something else.
+   */
+  const ICON_SHAPE_LABELS = $derived({
+    rounded: $t('settings.display.iconShapeRounded'),
+    circle: $t('settings.display.iconShapeCircle'),
+    squircle: $t('settings.display.iconShapeSquircle'),
+    square: $t('settings.display.iconShapeSquare')
+  });
+  const ICON_SHAPE_OPTIONS = $derived(
+    ICON_SHAPE_CHOICES.map((id) => ({ id, label: ICON_SHAPE_LABELS[id] }))
+  );
+
   const rendered = $derived(
     $t('settings.display.rendered', {
       width: Math.round($phoneBox.width),
@@ -83,6 +99,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   {#if $device === 'phone'}
     <FramePicker />
   {/if}
+
+  <SettingsSection
+    title={$t('settings.display.iconShape')}
+    footer={$t('settings.display.iconShapeFooter')}
+  >
+    <div class="flex flex-col gap-3 p-4" data-testid="icon-shape-picker">
+      <SegmentedControl
+        options={ICON_SHAPE_OPTIONS}
+        selected={$iconShapeSetting || 'rounded'}
+        aria-label={$t('settings.display.iconShapeLabel')}
+        onchange={(id: string) => chooseIconShape(id)}
+      />
+    </div>
+  </SettingsSection>
 
   <SettingsSection title={$t('settings.display.size')} footer={$t('settings.display.sizeFooter')}>
     <div class="flex flex-col gap-3 p-4">

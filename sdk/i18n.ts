@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { derived, get, writable, type Readable } from 'svelte/store';
+import { numberFormat } from './host/seam/numberFormat';
 
 /**
  * Strings, by locale, for one namespace (MICA-61).
@@ -124,12 +125,64 @@ export function availableLocales(): string[] {
  */
 export const locale = writable<string>(FALLBACK_LOCALE);
 
-const interpolate = (template: string, params?: TranslateParams): string =>
+/**
+ * MICA-445: how a numeric param is written under the player's number-format choice (else
+ * the language), and how it is not. Three cases, decided by what a param can be, since
+ * nothing at the call site says whether `1234` is a count or an id:
+ *
+ * - **`plural`'s `count`** is always a quantity, so it is formatted in full — grouped, with
+ *   the choice's decimal mark: `1,234 messages` or `1.234 messages`.
+ * - **Any other integer** is left exactly as `String()` writes it. `Photo {id}`, a report
+ *   number, a seed, a year: grouping any of them would print `Photo 1,234`.
+ * - **Any other non-integer** keeps `String()`'s digits and swaps only the decimal mark,
+ *   so `1.5` reads `1,5` under `de` and no precision is rounded away.
+ *
+ * A count shown outside `plural` that should group is passed through `formatNumber` first.
+ */
+const groupedFormats = new Map<string, Intl.NumberFormat>();
+const decimalMarks = new Map<string, string>();
+
+const countText = (value: number, tag: string): string => {
+  let format = groupedFormats.get(tag);
+  if (!format) {
+    format = new Intl.NumberFormat(tag);
+    groupedFormats.set(tag, format);
+  }
+  return format.format(value);
+};
+
+const decimalMark = (tag: string): string => {
+  let mark = decimalMarks.get(tag);
+  if (mark === undefined) {
+    mark =
+      new Intl.NumberFormat(tag).formatToParts(1.5).find((part) => part.type === 'decimal')
+        ?.value ?? '.';
+    decimalMarks.set(tag, mark);
+  }
+  return mark;
+};
+
+const paramText = (value: unknown, tag: string, isCount: boolean): string => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return String(value);
+  if (isCount) return countText(value, tag);
+  if (Number.isInteger(value)) return String(value);
+  return String(value).replace('.', decimalMark(tag));
+};
+
+const interpolate = (
+  template: string,
+  params: TranslateParams | undefined,
+  numbersTag: string,
+  countKey?: string
+): string =>
   params
     ? template.replace(/\{(\w+)\}/g, (match, name: string) =>
-        name in params ? String(params[name]) : match
+        name in params ? paramText(params[name], numbersTag, name === countKey) : match
       )
     : template;
+
+/** The tag numbers are written under: the player's choice, else the language. */
+const numbersTagFor = (active: string, choice: string): string => choice || active;
 
 /**
  * The locales a key is looked up under, in order: `pt-BR` → `pt` → `en`, deduplicated so
@@ -163,7 +216,9 @@ const translate = (
   key: string,
   params: TranslateParams | undefined,
   active: string,
-  chain: readonly string[]
+  chain: readonly string[],
+  numbersTag: string,
+  countKey?: string
 ): string => {
   const found = lookup(key, chain);
   if (found === undefined) {
@@ -173,20 +228,22 @@ const translate = (
     }
     return key;
   }
-  return interpolate(found, params);
+  return interpolate(found, params, numbersTag, countKey);
 };
 
-const translateFor = (active: string): Translate => {
+const translateFor = (active: string, choice: string): Translate => {
   const chain = chainFor(active);
-  return (key, params) => translate(key, params, active, chain);
+  const numbersTag = numbersTagFor(active, choice);
+  return (key, params) => translate(key, params, active, chain, numbersTag);
 };
 
 /**
  * The translator, as a store, so a component re-renders when the locale changes or a
  * catalog arrives: `$t('notes.saved')`, `$t('notes.count', { count })`.
  */
-export const t: Readable<Translate> = derived([locale, revision], ([$locale]) =>
-  translateFor($locale)
+export const t: Readable<Translate> = derived(
+  [locale, revision, numberFormat],
+  ([$locale, , $numberFormat]) => translateFor($locale, $numberFormat)
 );
 
 /** One `Intl.PluralRules` per locale tag, built on first use rather than per call. */
@@ -210,9 +267,10 @@ export function plural(key: string, count: number, params?: TranslateParams): st
   const chain = chainFor(active);
   const category = pluralRulesFor(active).select(count);
   const withCount = { count, ...params };
+  const numbersTag = numbersTagFor(active, get(numberFormat));
   const specific = lookup(`${key}.${category}`, chain);
-  if (specific !== undefined) return interpolate(specific, withCount);
-  return translate(`${key}.other`, withCount, active, chain);
+  if (specific !== undefined) return interpolate(specific, withCount, numbersTag, 'count');
+  return translate(`${key}.other`, withCount, active, chain, numbersTag, 'count');
 }
 
 /** Test seam: forget every catalog. Never called by the phone. */

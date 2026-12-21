@@ -25,6 +25,7 @@ import { isCallbackRef } from '../../../../sdk/host/iframe/messages';
 import { grantFor } from '../state/registry';
 import { themeStyleStore } from '../state/theme';
 import { is24Hour } from '../state/time';
+import { numberFormatSetting } from '../state/numberFormat';
 import { isRefusal, messageOf } from '@mica/sdk';
 import { registerAddOnStoragePush } from '../../host/settingsSync';
 
@@ -301,7 +302,10 @@ function constantsFor(): AddOnConstants {
     // one place that can give it one. A mid-session toggle of the 24-hour setting does
     // not reach an already-booted frame — see `iframe/shims/time.ts` for why that is
     // deliberate rather than an oversight.
-    clock: { is24Hour: get(is24Hour) }
+    clock: { is24Hour: get(is24Hour) },
+    // MICA-445: synchronous for the same reason as `is24Hour` above — `formatCurrency` reads
+    // it on first paint — and with the same consequence: an open frame keeps the old format.
+    numberFormat: get(numberFormatSetting)
   };
 }
 
@@ -469,6 +473,8 @@ export function createIframeHostServer(opts: IframeHostServerOptions) {
     );
   }, ADDON_HELLO_TIMEOUT_MS);
   let stopTheme: (() => void) | undefined;
+  /** MICA-445: the live number-format feed, on the same lifecycle as `stopTheme`. */
+  let stopNumberFormat: (() => void) | undefined;
   /** MICA-287: unregisters this frame's `pushStorageToAddOns` callback — see `hydrate()`. */
   let stopAddOnStoragePush: (() => void) | undefined;
   /** The window whose `hello` was last answered — how a reload is recognised. */
@@ -953,6 +959,8 @@ export function createIframeHostServer(opts: IframeHostServerOptions) {
     guestEpoch += 1;
     stopTheme?.();
     stopTheme = undefined;
+    stopNumberFormat?.();
+    stopNumberFormat = undefined;
     stopAddOnStoragePush?.();
     stopAddOnStoragePush = undefined;
     for (const off of subscriptions.values()) off();
@@ -1020,6 +1028,14 @@ export function createIframeHostServer(opts: IframeHostServerOptions) {
     // gets a live theme feed, and the first (synchronous) value is already in the
     // hydrate payload above, so a later push is only ever a real change.
     if (!stopTheme) stopTheme = themeStyleStore.subscribe((css) => post({ kind: 'theme', css }));
+    // MICA-445: the number format, the same way. `constants.numberFormat` above is the value
+    // for first paint; this is what reaches a frame already open when the player changes it
+    // in Settings, as the language does. The first push repeats the constant, harmlessly.
+    if (!stopNumberFormat) {
+      stopNumberFormat = numberFormatSetting.subscribe((value) =>
+        post({ kind: 'numberFormat', value })
+      );
+    }
     /**
      * MICA-287: the character-switch half of the same fix. `storageSnapshot` above is
      * this app's whole local cache, already in the hydrate payload; this is what keeps a

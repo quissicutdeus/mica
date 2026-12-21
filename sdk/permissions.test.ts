@@ -455,6 +455,15 @@ describe('every reachable facet declares its members (MICA-196)', () => {
     const members = membersOfFacet('displayWrite') ?? [];
     expect(members).not.toContain('setFrame');
     expect(members).not.toContain('setFrameColor');
+    // MICA-444: the icon shape restyles the player's home screen, Settings' business only.
+    expect(members).not.toContain('setIconShape');
+  });
+
+  it('keeps the number-format setter (MICA-445) off the add-on allowlist, beside setLocale', () => {
+    const members = membersOfFacet('locale') ?? [];
+    expect(members).not.toContain('setLocale');
+    expect(members).not.toContain('setNumberFormat');
+    expect(members).not.toContain('numberFormat');
   });
 
   it('has no row for a facet that is denied outright, or that is not a facet at all', () => {
@@ -730,9 +739,12 @@ describe('an add-on can name only what the shell will answer', () => {
     'bank.sendMoney',
     'displayWrite.setFrame',
     'displayWrite.setFrameColor',
+    'displayWrite.setIconShape',
     'keybindsWrite.resetBindings',
     'keybindsWrite.setBinding',
+    'locale.numberFormat',
     'locale.setLocale',
+    'locale.setNumberFormat',
     'lockScreenWrite.clearPasscode',
     'lockScreenWrite.setAutoLockPolicy',
     'lockScreenWrite.setPasscode',
@@ -767,7 +779,7 @@ describe('an add-on can name only what the shell will answer', () => {
     type Derived = { [F in FacetWithCoreOnly]: `${F}.${CoreOnlyMember<F>}` }[FacetWithCoreOnly];
     const exact: Equal<Derived, (typeof CORE_ONLY)[number]> = true;
     expect(exact).toBe(true);
-    expect(CORE_ONLY).toHaveLength(50);
+    expect(CORE_ONLY).toHaveLength(53);
 
     // The runtime half of the same claim: on neither list a frame is answered from.
     const answered = CORE_ONLY.filter((key) => {
@@ -887,8 +899,27 @@ describe('an add-on can name only what the shell will answer', () => {
     // @ts-expect-error — MICA-441: `sendMoney` moves the player's money, so it is core only.
     type SendMoney = ReturnType<typeof addOnBarrel.useBank>['sendMoney'];
     type CoreSendMoney = ReturnType<typeof hostHooks.useBank>['sendMoney'];
-    const seen: [SetBinding?, SetLocale?, Translate?, CoreSetBinding?, SendMoney?, CoreSendMoney?] =
-      [];
+    // @ts-expect-error — MICA-445: Settings-only, like `setLocale`.
+    type SetNumberFormat = ReturnType<typeof addOnBarrel.useLocale>['setNumberFormat'];
+    type CoreSetNumberFormat = ReturnType<typeof hostHooks.useLocale>['setNumberFormat'];
+    // @ts-expect-error — MICA-445: Settings reads the choice; an add-on never needs to.
+    type NumberFormatChoice = ReturnType<typeof addOnBarrel.useLocale>['numberFormat'];
+    // @ts-expect-error — MICA-444: Settings-only, like `setFrame`.
+    type SetIconShape = ReturnType<typeof addOnBarrel.useDisplayWrite>['setIconShape'];
+    type CoreSetIconShape = ReturnType<typeof hostHooks.useDisplayWrite>['setIconShape'];
+    const seen: [
+      SetBinding?,
+      SetLocale?,
+      Translate?,
+      CoreSetBinding?,
+      SendMoney?,
+      CoreSendMoney?,
+      SetNumberFormat?,
+      CoreSetNumberFormat?,
+      NumberFormatChoice?,
+      SetIconShape?,
+      CoreSetIconShape?
+    ] = [];
     expect(seen).toEqual([]);
   });
 });

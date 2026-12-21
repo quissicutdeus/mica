@@ -4,6 +4,7 @@
 
 import {
   appStorageBytes,
+  formatNumber,
   useAppRegistry,
   useAppRegistryWrite,
   tileFromColorClasses,
@@ -152,7 +153,7 @@ export function getAppStorageSize(app: AppManifest): string {
   const bytes = appStorageBytes(app.id);
   if (bytes === 0) return 'No data stored';
   if (bytes < 1024) return `${bytes} B`;
-  return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${formatNumber(bytes / 1024, 1)} KB`;
 }
 
 /**

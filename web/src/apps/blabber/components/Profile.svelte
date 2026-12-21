@@ -18,7 +18,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     useAppAction,
     useLocale,
     useService,
-    initialsOf
+    initialsOf,
+    formatNumber
   } from '@mica/sdk';
   import { useBlabber } from '../store';
   import type { Account, Blab } from '@mica/shared/types';
@@ -231,12 +232,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 class="hover:text-on-surface"
                 onclick={() => account && onfollows(account, entry.kind)}
               >
-                <span class="text-on-surface font-semibold">{entry.count}</span>
+                <span class="text-on-surface font-semibold">{formatNumber(entry.count)}</span>
                 {entry.label}
               </button>
             {:else}
               <span>
-                <span class="text-on-surface font-semibold">{entry.count}</span>
+                <span class="text-on-surface font-semibold">{formatNumber(entry.count)}</span>
                 {entry.label}
               </span>
             {/if}

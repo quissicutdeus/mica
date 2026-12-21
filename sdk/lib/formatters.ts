@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { is24HourNow } from '../host/seam/clockPreference';
+import { numberFormat, type NumberFormat } from '../host/seam/numberFormat';
 import { locale, t as translator, type Translate } from '../i18n';
 import '../ui/messages';
 
@@ -68,10 +69,23 @@ const dateFormat = (set: DateOptionSet): Intl.DateTimeFormat => {
   return format;
 };
 
+/**
+ * The tag numbers format under: the player's number-format choice when they made one,
+ * else the language (MICA-445). Read through a standing subscription for the reason
+ * `activeLocale` gives.
+ */
+let currentNumberFormat: NumberFormat | undefined;
+const numberLocale = (): string => {
+  if (currentNumberFormat === undefined) {
+    numberFormat.subscribe((value) => (currentNumberFormat = value));
+  }
+  return currentNumberFormat || activeLocale();
+};
+
 const currencyFormats = new Map<string, Intl.NumberFormat>();
 
 export function formatCurrency(amount: number): string {
-  const active = activeLocale();
+  const active = numberLocale();
   let format = currencyFormats.get(active);
   if (!format) {
     format = new Intl.NumberFormat(active, {
@@ -81,6 +95,45 @@ export function formatCurrency(amount: number): string {
     currencyFormats.set(active, format);
   }
   return format.format(amount);
+}
+
+const numberFormats = new Map<string, Intl.NumberFormat>();
+
+/** CEF's floor: Chromium 103's `Intl.NumberFormat` refuses more than 20 fraction digits. */
+const MAX_FRACTION_DIGITS = 20;
+
+const fractionDigits = (decimals: number | undefined): number | undefined =>
+  decimals === undefined || Number.isNaN(decimals)
+    ? undefined
+    : Math.min(MAX_FRACTION_DIGITS, Math.max(0, Math.trunc(decimals)));
+
+/**
+ * A number for display, under the player's number-format choice (MICA-445) — `1,234.5` or
+ * `1.234,5` — falling back to the language, as `formatCurrency` does.
+ *
+ * `decimals` fixes the fraction digits exactly, the way `toFixed` does: `formatNumber(1.5, 2)`
+ * is `1.50` or `1,50`. Omitted, it is `Intl`'s default, up to three and no trailing zeros.
+ * Always grouped, so it is for quantities, not for ids or years.
+ *
+ * `decimals` is truncated to an integer and clamped to 0–20, and `NaN` counts as omitted:
+ * Chromium 103 throws a `RangeError` above 20 where a newer browser would not, and that
+ * throw would land inside a render.
+ */
+export function formatNumber(value: number, decimals?: number): string {
+  decimals = fractionDigits(decimals);
+  const active = numberLocale();
+  const key = `${active}|${decimals ?? ''}`;
+  let format = numberFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(
+      active,
+      decimals === undefined
+        ? undefined
+        : { minimumFractionDigits: decimals, maximumFractionDigits: decimals }
+    );
+    numberFormats.set(key, format);
+  }
+  return format.format(value);
 }
 
 export function formatTimestamp(timestamp: number): string {

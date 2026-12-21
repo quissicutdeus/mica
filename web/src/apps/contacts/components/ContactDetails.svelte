@@ -20,7 +20,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     useSystemHardware,
     useSystemHardwareWrite,
     type Contact,
-    type UIMessage
+    type UIMessage,
+    formatNumber
   } from '@mica/sdk';
 
   const { t } = useLocale();
@@ -254,7 +255,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           class="text-primary hover:text-primary duration-short ease-standard text-body-small cursor-pointer transition-colors"
           onclick={onmessage}
         >
-          {$t('contacts.viewAll', { count: messageCount })}
+          {$t('contacts.viewAll', { count: formatNumber(messageCount) })}
         </button>
       {/if}
     </div>

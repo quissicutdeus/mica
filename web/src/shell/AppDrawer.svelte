@@ -7,6 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <script lang="ts">
   import { t } from './messages';
   import { badgeAllowed } from './state/notificationPolicy';
+  import { iconRadius } from './state/iconShape';
   import { get } from 'svelte/store';
   import { fade, fly, focusTrap } from '@mica/sdk';
   import { attachDragGesture } from '../lib/phone/pointerDrag';
@@ -341,7 +342,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           style="grid-template-columns: repeat({$descriptor.launcher.drawerColumns}, 1fr);"
         >
           {#each visibleApps as app (app.id)}
-            <div use:attachIcon={app.id} class="flex items-center justify-center">
+            <div
+              use:attachIcon={app.id}
+              class="flex items-center justify-center"
+              style:--radius-box={$iconRadius}
+            >
               <AppIcon
                 name={app.name}
                 badgeSuppressed={!$badgeAllowed(app.id)}

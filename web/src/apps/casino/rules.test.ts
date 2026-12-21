@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect } from 'vitest';
+import { numberFormat } from '../../../../sdk/host/seam/numberFormat';
 import {
   addChip,
   bestPayout,
@@ -203,6 +204,21 @@ describe('the crash curve', () => {
   it('formats ×100 as a two-place multiplier', () => {
     expect(formatMultiplier(100)).toBe('1.00×');
     expect(formatMultiplier(1234)).toBe('12.34×');
+    // Grouped, on purpose (MICA-445): a crash that runs past 1,000× reads like any other
+    // quantity on the phone rather than as a bare string of digits.
+    expect(formatMultiplier(100000)).toBe('1,000.00×');
+  });
+
+  it("writes the multiplier in the player's number format", () => {
+    // MICA-445. The store is the SDK's internal seam, which the shell feeds from Settings.
+    numberFormat.set('de');
+    try {
+      expect(formatMultiplier(1234)).toBe('12,34×');
+      expect(formatMultiplier(123456)).toBe('1.234,56×');
+      expect(formatMultiplier(100000)).toBe('1.000,00×');
+    } finally {
+      numberFormat.set('');
+    }
   });
 
   it('holds a crash stake to the table limits', () => {

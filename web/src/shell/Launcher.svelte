@@ -10,6 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { anySheetOpen } from './state/sheets';
   import { registerHandler } from './state/keybinds';
   import { badgeAllowed } from './state/notificationPolicy';
+  import { iconRadius } from './state/iconShape';
   import { get } from 'svelte/store';
   import { appVisible } from './state/appVisibility';
   import AppIcon from '../../../sdk/ui/AppIcon.svelte';
@@ -471,7 +472,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           {@const appId = cell.item.appId}
           {@const manifest = manifestById.get(appId)}
           {#if manifest}
-            <div use:attachAppIcon={cell.position}>
+            <div use:attachAppIcon={cell.position} style:--radius-box={$iconRadius}>
               <AppIcon
                 name={manifest.name}
                 badgeSuppressed={!$badgeAllowed(appId)}
@@ -485,7 +486,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         {:else if cell.item?.kind === 'folder'}
           {@const folder = cell.item}
           {@const previewApps = folderPreviewManifests(folder.appIds)}
-          <div use:attachFolderIcon={cell.position} class="flex flex-col items-center gap-2">
+          <div
+            use:attachFolderIcon={cell.position}
+            class="flex flex-col items-center gap-2"
+            style:--radius-box={$iconRadius}
+          >
             <button
               type="button"
               class="bg-surface-container shadow-elevation-3 h-14 w-14 cursor-pointer rounded-box p-1.5"

@@ -23,7 +23,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     registerMessages,
     type AppProps,
     type RecentlyDeletedItem,
-    fade
+    fade,
+    formatNumber
   } from '@mica/sdk';
   import type { MediaItem } from '@mica/shared/types';
   import PhotoGrid from './components/PhotoGrid.svelte';
@@ -346,7 +347,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             transition:fade
           >
             <span class="text-on-surface font-medium">
-              {$t('media.selectedCount', { count: selectedIds.size })}
+              {$t('media.selectedCount', { count: formatNumber(selectedIds.size) })}
             </span>
             <div class="flex gap-4">
               <button
@@ -370,7 +371,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
       {#if showDeleteConfirm && isSelectionMode}
         <ConfirmDialog
-          title={$t('media.deletePhotosTitle', { count: selectedIds.size })}
+          title={$t('media.deletePhotosTitle', { count: formatNumber(selectedIds.size) })}
           message={$t('media.deletePhotosMessage')}
           confirmText={$t('media.delete')}
           isLoading={$busy}
