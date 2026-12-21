@@ -10,7 +10,7 @@
  * which side it is standing in for. In-process, because a unit test stands in for the shell.
  */
 import '../host/registerFacets';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { render } from '@testing-library/svelte';
 import PhoneFrame from './PhoneFrame.svelte';
 import { charge, chargeOf } from './state/charge';
@@ -500,6 +500,19 @@ describe('status bar notification icons', () => {
  * thing hidden by it.
  */
 describe('PhoneFrame music indicator', () => {
+  /**
+   * The mock transport answers through `loadMockRegistry`, a dynamic import of every mock
+   * service (MICA-452), so the first fetch in a file waits on a cold transform of that
+   * whole glob. On a loaded machine that alone outran `vi.waitFor`'s one-second window in
+   * `renderWithUnread`, and the first case using it failed as `expected 0 to be greater
+   * than 0` (MICA-518). Pay it here, once, under a ceiling of its own, so the per-case
+   * timeouts and the `waitFor` go back to meaning "never arrived" rather than "slow disk".
+   */
+  beforeAll(async () => {
+    const { loadMockRegistry } = await import('../nui/transport');
+    await loadMockRegistry();
+  }, 60_000);
+
   beforeEach(async () => {
     const { resetMusicForTest } = await import('./state/music');
     const { unreadCounts } = await import('../services/notifications');
@@ -591,6 +604,10 @@ describe('PhoneFrame music indicator', () => {
    * before the render are simply discarded by it, and a test that happens to await one
    * element fewer reads the store at a different point in that sequence. Waiting for the
    * mock's write and then making the last one is deterministic rather than lucky.
+   *
+   * The mock's write waits on the mock registry being loaded, which the `beforeAll` at the
+   * top of this suite has already paid for, so the `waitFor` below covers only the shade's
+   * own call settling, a few microtasks.
    */
   const renderWithUnread = async (count: number) => {
     const { unreadCounts } = await import('../services/notifications');

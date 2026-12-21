@@ -29,3 +29,14 @@ From the five red Verify runs on `dev` between `5779b36a` (run 76) and
 - Symptom to recognise: `Test timed out in 20000ms` on the first `it` of a file
   whose `loadX` helper does `vi.resetModules()` plus a dynamic import; green
   locally, red only on the runner, with a duration within 100ms of the timeout.
+
+## The same class behind a `vi.waitFor` (MICA-518, 2026-12-21)
+
+The mock transport answers through `loadMockRegistry` in `nui/transport.ts`, a
+dynamic import of every mock service. A `vi.waitFor` on a store a mock writes
+therefore includes that cold import inside its default **one-second** window,
+and fails as the assertion, not as a timeout: `expected 0 to be greater than 0`
+in `PhoneFrame.test.ts`. A plain CPU hog did not reproduce it (52/52 green). A
+`vi.mock` of `../nui/mocks/registry` that sleeps 1.5 s before returning the
+original did, every time. Same fix: `await loadMockRegistry()` in a `beforeAll`
+with a 60s ceiling.
