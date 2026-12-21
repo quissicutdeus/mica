@@ -17,3 +17,5 @@ lane needs goes to `lane-protocol` instead.
 - [verify DB gate timings](verify-db-gate-timings.md)
 - [Forgejo queues every run](forgejo-queues-every-run-superseded-job.md) —
   build-test.yml `supersede` job cancels older push runs; new jobs must need it
+- [A superseded run, as the API shows it](superseded-run-shape.md) — job ends
+  cancelled; proof is the job log; hand-cancelled 1871/1878 have no such job
