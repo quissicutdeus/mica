@@ -70,8 +70,18 @@ if (watch) {
   // forever, so the one-at-a-time loop below (right for a one-shot build) can't drive it.
   // `ADDON_WATCH=1` tells `vite.addon.config.ts` to skip minification so a dev rebuild
   // stays readable; `pnpm build`/`build:addons` (no watch) minify for real.
+  //
+  // `--bypass-lock` (MICA-517): since 8.4, Vite refuses a second live `build` with the same
+  // root, config file and mode, and these watchers are exactly that, so all but the first
+  // exited with "Found another Vite build process" and one bundle reached the folder. The
+  // ids are the only thing that differs, and Vite's lock cannot see them. Skipping it is
+  // safe. The lock this script took above already allows one watch run per output folder,
+  // and the add-on builds share nothing to protect: each writes only `<id>.js`, inlines and
+  // deletes its CSS, and does not empty the folder while `ADDON_ID` is set
+  // (`vite.addon.config.ts`). The lock lives in Vite's cache dir, and a build writes nothing
+  // else there. The one-shot loop below runs one build at a time and keeps the check.
   const children = ids.map((id) =>
-    spawn('vite', ['build', '-c', 'vite.addon.config.ts', '--watch'], {
+    spawn('vite', ['build', '-c', 'vite.addon.config.ts', '--watch', '--bypass-lock'], {
       cwd: webDir,
       stdio: 'inherit',
       env: { ...process.env, ADDON_ID: id, ADDON_WATCH: '1' },
