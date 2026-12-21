@@ -32,7 +32,6 @@ why.
 - [Read the sibling server file first](sibling-server-contract-drift.md)
 - [A throwing store subscriber wedges every store](store-subscriber-throw-wedges-every-store.md)
 - [axe 4.14 turns on `label-content-name-mismatch`](axe-414-label-content-name-mismatch.md)
-- [svelte-eslint-parser 1.9.0 finds root's TypeScript 7](svelte-eslint-parser-finds-root-ts7.md)
 - [A heading level change is invisible only with a size class](heading-level-change-is-not-free.md)
 - [Measure role contrast from `m3.ts`](role-contrast-measured-from-m3.md)
 - [A surface with several controls](stretched-control-in-a-surface.md)

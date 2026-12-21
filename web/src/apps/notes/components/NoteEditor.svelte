@@ -86,11 +86,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
   const style = $derived(styles[variant]);
 
-  /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access --
-     `textAreaRef` is `HTMLTextAreaElement | null` (svelte-check is clean on this
-     function) — typescript-eslint's project service just can't resolve its type
-     here, downstream of the `useTimer()`/facet generic lookup used lower in this
-     function. Tooling gap, not a real `any`. */
   const insertMarkdown = (prefix: string, suffix: string = '', placeholder: string = '') => {
     if (!textAreaRef) return;
 
@@ -117,7 +112,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       }
     });
   };
-  /* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col {style.root}">
