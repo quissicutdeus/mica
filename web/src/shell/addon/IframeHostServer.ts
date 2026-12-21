@@ -379,8 +379,32 @@ export const ADDON_LIMITS = {
  */
 export const ADDON_HELLO_TIMEOUT_MS = 8_000;
 
+/**
+ * Every server that has not shut down, by the accessor for the window in its frame (MICA-470).
+ *
+ * What the stray-`hello` check below asks: is the window this came from in a frame some live
+ * server was given? An add-on's app frame (`AddOnFrame`) and its widget frame
+ * (`AddOnWidgetFrame`) each build a server for the same manifest id, and a `hello` carries
+ * that id and nothing else, so each server hears the other's frame introduce itself under its
+ * own name. The window is what tells them apart, and the shell already holds it, so the frame
+ * protocol needs no field for this.
+ *
+ * Keyed by a per-server entry rather than by the accessor itself, so a caller that hands two
+ * servers the same function still gets two entries, and disposing one does not drop the other.
+ */
+const liveGuests = new Set<{ guest: () => GuestWindow | null | undefined }>();
+
+/** Whether `source` is the window currently running in some live server's frame. */
+function isLiveGuest(source: MessageEventSource | null): boolean {
+  if (!source) return false;
+  for (const entry of liveGuests) if (entry.guest() === source) return true;
+  return false;
+}
+
 export function createIframeHostServer(opts: IframeHostServerOptions) {
   const { host, manifest, guest } = opts;
+  const liveEntry = { guest };
+  liveGuests.add(liveEntry);
   /**
    * The one way anything reaches the frame, so the one place `WITHHELD_FROM_FRAMES` is
    * applied: a reply, a push, a callback's arguments, the hydrate payload and its props all
@@ -910,6 +934,7 @@ export function createIframeHostServer(opts: IframeHostServerOptions) {
   /** Stop answering, permanently. The public `dispose()` and `escaped()` both land here. */
   function shutDown() {
     disposed = true;
+    liveGuests.delete(liveEntry);
     clearTimeout(helloTimer);
     helloTimer = undefined;
     forgetGuest();
@@ -1084,16 +1109,19 @@ export function createIframeHostServer(opts: IframeHostServerOptions) {
          * this check every resident add-on logged that its own frame "will stay blank"
          * whenever a sibling opened, and nothing was blank.
          *
-         * The `hello` carries the app id and nothing else, so this add-on's own widget frame
-         * (`AddOnWidgetFrame`, same manifest id) cannot be told apart from it and is still
-         * reported. No add-on in this repository ships a widget.
+         * And only a `hello` from a window no live server was given (MICA-470). The `hello`
+         * carries the app id and nothing else, so this add-on's own widget frame
+         * (`AddOnWidgetFrame`, same manifest id) introducing itself to the widget's server
+         * names this app too. `isLiveGuest` asks the shell's own record instead: a window
+         * some live server's frame is running is that server's to answer, not a stray.
          */
         const stray = event.data as { kind?: unknown; appId?: unknown } | null;
         if (
           stray &&
           typeof stray === 'object' &&
           stray.kind === 'hello' &&
-          stray.appId === manifest.id
+          stray.appId === manifest.id &&
+          !isLiveGuest(event.source)
         ) {
           console.error(
             `[micaOS] add-on '${manifest.id}' said hello from a window that is not the one ` +

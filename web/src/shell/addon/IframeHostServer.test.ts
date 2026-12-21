@@ -1689,6 +1689,59 @@ describe('IframeHostServer', () => {
       );
       error.mockRestore();
     });
+
+    /**
+     * MICA-470. An add-on with a widget has two frames under one manifest id, `AddOnFrame`
+     * and `AddOnWidgetFrame`, each with its own server, and each server hears the other's
+     * frame say hello in this app's name. No add-on in this repository ships a widget, so
+     * this is the only place the case is built.
+     */
+    it("is not reported when it comes from this add-on's other live frame", () => {
+      const app = server();
+      const widget = server();
+      onTestFinished(() => {
+        app.s.dispose();
+        widget.s.dispose();
+      });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const hello = { kind: 'hello', appId: 'probe' };
+
+      // The shell's listener hands every message to every live server, so each frame's
+      // hello reaches both: its own, which answers it, and the other, which must not log.
+      for (const frame of [app, widget]) {
+        app.from(hello, frame.guest());
+        widget.from(hello, frame.guest());
+      }
+
+      expect(error).not.toHaveBeenCalled();
+      expect(app.posted.filter((m) => m.kind === 'hydrate')).toHaveLength(1);
+      expect(widget.posted.filter((m) => m.kind === 'hydrate')).toHaveLength(1);
+
+      // A window neither was given still claims the id, and is still reported, by each.
+      error.mockClear();
+      app.from(hello, sibling());
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("add-on 'probe' said hello from a window that is not the one")
+      );
+      error.mockRestore();
+    });
+
+    it('is reported again once the other frame’s server is disposed', () => {
+      const app = server();
+      const widget = server();
+      onTestFinished(() => app.s.dispose());
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const gone = widget.guest();
+      widget.s.dispose();
+      app.from({ kind: 'hello', appId: 'probe' }, gone);
+
+      // A frame whose server is gone is exactly the "torn out of the DOM" case.
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(app.posted).toHaveLength(0);
+      error.mockRestore();
+    });
   });
 
   /**
