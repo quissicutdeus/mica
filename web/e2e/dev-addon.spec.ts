@@ -52,6 +52,29 @@ const strip = (page: Page) => page.getByTestId('mica-dev-addon');
 /** The shell's own toast for a refused load — the one place a boot refusal is shown. */
 const refusalToast = (page: Page) => page.getByText('Dev add-on not loaded');
 
+/**
+ * Wait until nothing from the add-on's iframe up to the document root is animating.
+ *
+ * Playwright's "stable" check on an element inside an iframe measures it in the *frame's*
+ * own coordinates, so it cannot see the shell moving the iframe itself: the phone's entrance
+ * and the app-open transition are transforms on the iframe's ancestors. A click computed
+ * mid-flight lands where the button was and does nothing, which reads as "the push never
+ * arrived" (MICA-387). The rows appearing says the add-on answered, not that it stopped moving.
+ */
+const settleAddOnFrame = (page: Page) =>
+  expect
+    .poll(
+      () =>
+        page.locator(`iframe[data-app="${DEV_APP_ID}"]`).evaluate((el) => {
+          for (let node: Element | null = el; node; node = node.parentElement) {
+            if (node.getAnimations().length > 0) return false;
+          }
+          return true;
+        }),
+      { timeout: 5000 }
+    )
+    .toBe(true);
+
 const paths = (urls: string[]) => urls.map((url) => new URL(url).pathname);
 
 test.describe('a dev add-on', () => {
@@ -81,6 +104,7 @@ test.describe('a dev add-on', () => {
     // pushed list is separate from the rows, so this is the event and not the answer.
     // The call's own answer is shown first, so a click that never reached the add-on (no
     // answer) is told apart from a push that was lost after the answer (answer, no push).
+    await settleAddOnFrame(page);
     await frame.getByTestId('add').click();
     await expect(frame.getByTestId('answer')).toContainText('answered: added by a click');
     await expect(frame.getByTestId('pushed')).toContainText('pushed: added by a click');
