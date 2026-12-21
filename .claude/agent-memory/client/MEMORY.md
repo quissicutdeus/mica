@@ -19,3 +19,6 @@ instead — the break-proof, scratchpad and warm-`.d.ts` notes moved there.
   at a fire-and-forget call site breaks sibling suites whose `vi.fn()` mock
   returns undefined
 - [An open device closes itself unless the page answers `frameShown`](an-open-device-closes-itself-without-frameshown.md)
+- [Fake timers before the client import](fake-timers-before-the-client-import.md)
+  — `vi.hoisted`, then drain; an import-time timer is real otherwise (CI
+  run 1866)

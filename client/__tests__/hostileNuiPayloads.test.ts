@@ -523,8 +523,18 @@ const recordLandings = (
   }
 };
 
-beforeAll(() => {
+// Fake from before `../client` loads, so a timer a module starts at import (`Battery.ts`'s
+// `battery:load`, a second in) is a fake one. Installed in `beforeAll` instead, it would be real,
+// and `invoke`'s `advanceTimersByTimeAsync` yields to the real event loop: on a runner slow
+// enough to pass that second mid-sweep, it fired inside whichever case was recording.
+vi.hoisted(() => {
   vi.useFakeTimers();
+});
+
+beforeAll(() => {
+  // Drained here, where nothing is recording, rather than by the first case's tick.
+  vi.runOnlyPendingTimers();
+  expect(vi.getTimerCount(), 'a timer started at import is still pending').toBe(0);
   // The 15-second relay timeout warns once per forwarded case; the warning is not the subject.
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});

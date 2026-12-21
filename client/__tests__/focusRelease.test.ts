@@ -456,8 +456,19 @@ const tookFocus = (path: OpenPath, device: DeviceId): boolean => {
 
 // ---------------------------------------------------------------------------------------------
 
-beforeAll(() => {
+// Fake from before `../client` loads, so a timer a module starts at import (`Battery.ts`'s
+// `battery:load`, a second in) is a fake one. Installed in `beforeAll` instead, it would be real,
+// and every `advanceTimersByTimeAsync` here yields to the real event loop: once that second
+// passed, its `TriggerServerEvent` landed in whichever case was counting calls, and shifted a
+// sweep's `throwAt` onto the wrong native.
+vi.hoisted(() => {
   vi.useFakeTimers();
+});
+
+beforeAll(() => {
+  // Drained here, before any case counts calls, rather than by the first case's tick.
+  vi.runOnlyPendingTimers();
+  expect(vi.getTimerCount(), 'a timer started at import is still pending').toBe(0);
   // Every injected throw is logged by the code that catches it, which is the behaviour wanted
   // and several hundred lines of noise here.
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
