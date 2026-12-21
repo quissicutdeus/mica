@@ -15,9 +15,10 @@
  * - **Its level.** Anything the server prints with `console.error` is a failure unless a run
  *   expects it. FXServer's Node runtime prints `console.error` as `Error: <text>` (seen on hoth,
  *   `integration/lib/console.ts`), and `test-endpoints.js`'s console tee tags it the same way
- *   with `errorLevelLine`. `test-endpoints.js` is the only harness that reads this gate today:
- *   the in-server suite has no failure-line gate yet (MICA-491 left it unwired), and its tap
- *   would hand this same shape if one were added. This is the half that cannot miss a
+ *   with `errorLevelLine`. Two harnesses read this gate: `test-endpoints.js`, and the in-server
+ *   suite, whose tap classifies each print with `FAILURE_LINE` before stripping that prefix and
+ *   whose last scenario per mode fails on a line it does not expect (MICA-492,
+ *   `integration/scenarios/logGate.ts`). This is the half that cannot miss a
  *   phrasing: MICA-491 counted 243 `console.error`/`console.warn` call sites under
  *   `server/` and found 99 whose wording no matcher of `failed` / `threw` / `could not` caught —
  *   `ServiceEndpoint`'s own `Error in <event>:` among them.

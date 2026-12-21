@@ -19,7 +19,12 @@ import { scenarios as registered } from '../../integration/scenarios';
 import { scenarioIds } from '../../scripts/pack-integration.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve as resolvePath } from 'node:path';
-import { consoleLines, ConsoleTap } from '../../integration/lib/console';
+import { consoleLines, ConsoleTap, type FailureLine } from '../../integration/lib/console';
+import {
+  EXPECTED_FAILURES,
+  judgeFailures,
+  logGateScenarios
+} from '../../integration/scenarios/logGate';
 
 /**
  * MICA-302: the integration runner, held to the protocol the release harness reads. The harness
@@ -464,9 +469,10 @@ describe('the runs', () => {
  * nobody had to decide the mode of.
  */
 describe('the registered suite', () => {
-  const STANDALONE = 68;
-  const QBX = 6;
-  const ESX = 6;
+  // MICA-492 added one log gate to each.
+  const STANDALONE = 69;
+  const QBX = 7;
+  const ESX = 7;
 
   const printed = async (mode: Mode) => {
     const lines: string[] = [];
@@ -586,5 +592,150 @@ describe('the console tap', () => {
     ).rejects.toThrow(
       /said: mica was unable to complete a transaction! \| Filesystem write permission check from 'mica'/
     );
+  });
+});
+
+/**
+ * MICA-492: the gate that fails a run on a failure micaOS caught and logged. What runs on the box
+ * cannot be proven here; what can is that the tap keeps the lines the gate reads, that the judge
+ * fails on any line no entry expects, and that the expected list cannot rot against the suite.
+ */
+describe('the failure lines the tap keeps', () => {
+  const tap = () => new ConsoleTap('script:mica-integration');
+
+  it("keeps micaOS's console.error lines whatever their wording, and failure-worded ones at any level", () => {
+    const t = tap();
+    t.push('script:mica', "Error: [micacrypt] keygen refused: the key id 'a/b' is not 1-16 of\n");
+    t.push('script:mica', 'Warning: [glimpse] Could not withdraw post 4\n');
+    t.push('script:mica', '[mica] the notification prune failed: boom\n');
+    t.push('script:mica', 'Error: Error in mica:server:notes:create: boom\n');
+    t.push('script:mica', '[mica] schema is up to date.\n');
+    t.push('script:mica', 'Warning: [micaOS] the key file is inside server-data.\n');
+    expect(t.failures().map((f) => f.raw)).toEqual([
+      "Error: [micacrypt] keygen refused: the key id 'a/b' is not 1-16 of",
+      'Warning: [glimpse] Could not withdraw post 4',
+      '[mica] the notification prune failed: boom',
+      'Error: Error in mica:server:notes:create: boom'
+    ]);
+    // `text` is the line as `since` hands it, the prefix gone before a tag only.
+    expect(t.failures().map((f) => f.text)).toEqual([
+      "[micacrypt] keygen refused: the key id 'a/b' is not 1-16 of",
+      '[glimpse] Could not withdraw post 4',
+      '[mica] the notification prune failed: boom',
+      'Error: Error in mica:server:notes:create: boom'
+    ]);
+  });
+
+  it("reads micaOS's channel only, never its own, qb's or ox's", () => {
+    const t = tap();
+    t.push('script:qb-core', 'Error: [qb-core] something failed\n');
+    t.push('script:ox_inventory', '[ox_inventory] could not load item\n');
+    t.push('script:mica-integration', 'Error: [mica] planted by the suite failed\n');
+    t.push('citizen-scripting-node', 'Error: [mica] a runtime line failed\n');
+    expect(t.failures()).toEqual([]);
+  });
+
+  it("reads a print's first line only, colour stripped, so a stack trace is not more failures", () => {
+    const t = tap();
+    t.push(
+      'script:mica',
+      '^1Error: [mica] a start-up job failed: boom^7\n    at x (y.js:1)\n[mica] retry failed\n'
+    );
+    expect(t.failures()).toEqual([
+      {
+        seq: 0,
+        channel: 'script:mica',
+        raw: 'Error: [mica] a start-up job failed: boom',
+        text: '[mica] a start-up job failed: boom'
+      }
+    ]);
+  });
+
+  it('keeps every failure line past the window `since` drops the oldest lines from', () => {
+    const t = tap();
+    t.push('script:mica', 'Error: [mica] the first one failed\n');
+    for (let i = 0; i < 20_500; i += 1) t.push('script:mica', `[mica] chatter ${i}\n`);
+    t.push('script:mica', 'Error: [mica] the last one failed\n');
+    expect(t.since(0)).not.toContain('[mica] the first one failed');
+    expect(t.failures().map((f) => f.text)).toEqual([
+      '[mica] the first one failed',
+      '[mica] the last one failed'
+    ]);
+  });
+
+  it('reads from a mark, and names the channel a line arrived on', () => {
+    const t = tap();
+    t.push('script:mica', 'Error: [mica] before failed\n');
+    const mark = t.mark();
+    t.push('script:mica', 'Error: [mica] after failed\n');
+    t.push('script:other', '[mica] after failed\n');
+    expect(t.failures(mark).map((f) => f.text)).toEqual(['[mica] after failed']);
+    expect(t.channelsOf(mark, /after failed/)).toEqual(['script:mica', 'script:other']);
+    expect(t.channelsOf(0, /never said/)).toEqual([]);
+  });
+});
+
+describe('the log gate', () => {
+  const line = (text: string, seq = 0): FailureLine => ({
+    seq,
+    channel: 'script:mica',
+    raw: `Error: ${text}`,
+    text
+  });
+
+  it('fails on any line no entry for the mode expects, and counts the ones it excuses', () => {
+    const keygen = line("[micacrypt] keygen refused: the key id 'a/b' is not 1-16 of a-z", 1);
+    const planted = line('[mica] the notification prune failed: boom', 2);
+    const nophone = line('[mica] no phone to notify c1 on; dropping the row.', 3);
+
+    const standalone = judgeFailures([keygen, planted, nophone], 'standalone');
+    expect(standalone.unexpected).toEqual([planted, nophone]);
+    expect(standalone.excused.map((e) => e.count)).toEqual([1, 0, 0, 0, 0]);
+
+    // An entry is the mode's only: esx expects the dropped notification, not the keygen refusal.
+    const esx = judgeFailures([keygen, planted, nophone], 'esx');
+    expect(esx.unexpected).toEqual([keygen, planted]);
+    expect(esx.excused).toHaveLength(1);
+    expect(esx.excused[0]?.count).toBe(1);
+
+    expect(judgeFailures([], 'qbx')).toEqual({ unexpected: [], excused: [] });
+  });
+
+  it('does not excuse a line an entry only resembles', () => {
+    // Anchored, and specific to the provocation: a keygen refusal for another reason, or an
+    // upload to a real host, is a failure.
+    const { unexpected } = judgeFailures(
+      [
+        line('[micacrypt] keygen refused: the key file could not be read'),
+        line(
+          '[micamedia] upload to cdn.example failed (500); the photo was stored in the database instead.'
+        ),
+        line('[mica] something else; [micahttp] webhook: the post to x failed: y'),
+        line('[micahttp] catalog: https://x/addons/catalog.json (custom) is unavailable: 500')
+      ],
+      'standalone'
+    );
+    expect(unexpected).toHaveLength(4);
+  });
+
+  it('names, for every entry, scenarios that exist and run in its modes, with a reason', () => {
+    const byId = new Map(registered.map((entry) => [entry.id, entry.mode]));
+    for (const entry of EXPECTED_FAILURES) {
+      expect(entry.reason.length, entry.match.source).toBeGreaterThan(40);
+      expect(entry.modes.length, entry.match.source).toBeGreaterThan(0);
+      expect(entry.scenarios.length, entry.match.source).toBeGreaterThan(0);
+      for (const id of entry.scenarios) {
+        expect(byId.has(id), `${entry.match.source} names ${id}`).toBe(true);
+        expect(entry.modes, `${id} runs in ${byId.get(id)}`).toContain(byId.get(id));
+      }
+    }
+  });
+
+  it('is one scenario per mode, each the last its run reaches', () => {
+    expect(logGateScenarios.map((s) => s.mode).sort()).toEqual([...MODES].sort());
+    for (const mode of MODES) {
+      const own = registered.filter((entry) => entry.mode === mode);
+      expect(own.at(-1)?.id, mode).toBe(`log-gate-${mode}-no-unexpected-failure-lines`);
+    }
   });
 });

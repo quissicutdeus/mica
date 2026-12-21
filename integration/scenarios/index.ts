@@ -15,6 +15,7 @@ import { exportScenarios } from './exports';
 import { glimpseScenarios } from './glimpse';
 import { httpScenarios } from './http';
 import { importerScenarios } from './importer';
+import { logGateScenarios } from './logGate';
 import { messagesScenarios } from './messages';
 import { oxmysqlScenarios } from './oxmysql';
 import { qbxScenarios } from './qbx';
@@ -34,6 +35,9 @@ import { storageScenarios } from './storage';
  * the standalone run and are skipped, with a printed SKIP line each, in the qbx and esx runs,
  * and `qbxScenarios` and `esxScenarios` the other way round. A new group is added here, and its
  * mode is its own to say.
+ *
+ * `logGateScenarios` stays last (MICA-492): each mode's gate reads every failure line micaOS
+ * logged during the scenarios before it, so a group added after it would go unjudged.
  */
 export const scenarios: readonly Scenario[] = [
   ...commandScenarios,
@@ -55,5 +59,6 @@ export const scenarios: readonly Scenario[] = [
   ...reportsScenarios,
   ...storageScenarios,
   ...qbxScenarios,
-  ...esxScenarios
+  ...esxScenarios,
+  ...logGateScenarios
 ];

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { FAILURE_LINE } from '../../scripts/lib/log-gate.js';
 import { sleep, type Signal } from './wait';
 
 /**
@@ -35,12 +36,38 @@ const COLOUR = new RegExp(`\\^\\d|${ESC}\\[[0-9;]*m`, 'g');
  */
 const LEVEL_PREFIX = /^(?:Error|Warning): (?=\[)/;
 
-/** One print as the lines it holds, cleaned. Empty lines are dropped. */
-export const consoleLines = (message: unknown): string[] =>
+/** One print's lines, colour codes stripped, the level prefix kept. Empty lines are dropped. */
+const rawLines = (message: unknown): string[] =>
   String(message ?? '')
     .split(/\r?\n/)
-    .map((line) => line.replace(COLOUR, '').trimEnd().replace(LEVEL_PREFIX, ''))
+    .map((line) => line.replace(COLOUR, '').trimEnd())
     .filter((line) => line.trim() !== '');
+
+/** One print as the lines it holds, cleaned. Empty lines are dropped. */
+export const consoleLines = (message: unknown): string[] =>
+  rawLines(message).map((line) => line.replace(LEVEL_PREFIX, ''));
+
+/**
+ * The channel micaOS's own prints arrive on: FXServer names a resource's console
+ * `script:<resource>`. The failure gate reads this one only, since qb's, ox's and FXServer's own
+ * failures are not micaOS's to answer for (MICA-492). The gate's positive control proves on every
+ * run that micaOS's `console.error` really arrives here; a wrong name fails it, never passes.
+ */
+export const MICA_CHANNEL = 'script:mica';
+
+/**
+ * A print micaOS made that `scripts/lib/log-gate.js` reads as a failure it caught and moved on
+ * from: printed with `console.error`, or a tagged line worded as a failure.
+ */
+export interface FailureLine {
+  /** The `seq` of the print's first line, so a mark taken before it is below it. */
+  seq: number;
+  channel: string;
+  /** The print's first line as printed, `Error: ` or `Warning: ` prefix kept, never truncated. */
+  raw: string;
+  /** The same line as `since` hands it: the prefix stripped before a `[tag]`. */
+  text: string;
+}
 
 /** The most lines kept: far more than a run prints, and a bound on a chatty server. */
 const KEEP = 20_000;
@@ -51,18 +78,56 @@ const MICA_TAG =
 
 export class ConsoleTap {
   private readonly lines: ConsoleLine[] = [];
+  private readonly failed: FailureLine[] = [];
   private next = 0;
 
-  /** `ignore` is this resource's own channel: its protocol lines are not micaOS speaking. */
-  constructor(private readonly ignore: string) {}
+  /**
+   * `ignore` is this resource's own channel: its protocol lines are not micaOS speaking.
+   * `failureChannel` is the one whose failure lines `failures` keeps.
+   */
+  constructor(
+    private readonly ignore: string,
+    private readonly failureChannel: string = MICA_CHANNEL
+  ) {}
 
   push(channel: unknown, message: unknown): void {
     const from = String(channel ?? '');
     if (from === this.ignore) return;
-    for (const text of consoleLines(message)) {
-      this.lines.push({ seq: this.next++, channel: from, text });
+    const raw = rawLines(message);
+    // Classified before the level prefix is stripped, since `Error: ` is half of what makes a
+    // failure, and on the print's first line only, as log-gate reads it: a stack trace's lines
+    // are the failure's detail, not more failures.
+    const first = raw[0];
+    if (from === this.failureChannel && first !== undefined && FAILURE_LINE.test(first)) {
+      this.failed.push({
+        seq: this.next,
+        channel: from,
+        raw: first,
+        text: first.replace(LEVEL_PREFIX, '')
+      });
+    }
+    for (const line of raw) {
+      this.lines.push({ seq: this.next++, channel: from, text: line.replace(LEVEL_PREFIX, '') });
     }
     if (this.lines.length > KEEP) this.lines.splice(0, this.lines.length - KEEP);
+  }
+
+  /**
+   * Every failure line micaOS printed since the tap registered, or since `mark`. Never trimmed:
+   * the 20,000-line window above can drop the oldest line of a long run, and a failure early in
+   * the run is the one a gate at its end must still see.
+   */
+  failures(mark = 0): FailureLine[] {
+    return this.failed.filter((line) => line.seq >= mark);
+  }
+
+  /** The channel each line matching `match` since `mark` arrived on: the gate's diagnosis. */
+  channelsOf(mark: number, match: RegExp): string[] {
+    return [
+      ...new Set(
+        this.lines.filter((l) => l.seq >= mark && match.test(l.text)).map((l) => l.channel)
+      )
+    ];
   }
 
   /** A position to read from: every line pushed after this call has a `seq` at or above it. */
