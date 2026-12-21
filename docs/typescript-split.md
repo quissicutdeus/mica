@@ -77,10 +77,17 @@ What is left is TS 6, and it goes when `svelte-check`, `svelte2tsx` and
 `typescript-eslint` is the holdout: 8.76 caps its peer below 6.1, and its
 experimental TS 7.1 backend (8.73+, typescript-eslint #10940) still needs TS 6
 and does not support `extraFileExtensions`, so it cannot lint a `.svelte` file.
-MICA-514 tries it on `sdk/`'s `.ts`-only lint section, for speed only.
+MICA-514 (2026-12-21) tried it on `sdk/`'s `.ts`-only lint section: the same
+findings, but every cold run 10–20% slower, so it was dropped.
+
 `svelte-check` 4.8.1's help calls `--tsgo-experimental-api` legacy and points
-7.1 at plain `--tsgo`; that has not been re-tested against the out-of-package
-`.svelte` skip above, so the rule stands until it is. Once all three hold, TS 6
-and the `@typescript/native` alias go, and this file goes with AGENTS.md §3.
-Root's `typescript-ast-parser` alias, which is TS 6 for the scripts and tests
-that walk an AST, has to move to the new API first.
+7.1 at plain `--tsgo`. MICA-515 (2026-12-21) retested it: plain `--tsgo` alone
+puts no `.svelte` file in the program, fails in under a second, and misses all
+three planted errors above. It needs a `contentMappers` entry for
+`@sveltejs/ts-content-mapper` in the tsconfig. With one, it caught all three at
+the same line and message and ran about 15% faster, but the old flag then
+refuses to run, and the mapper's `svelte2tsx` still loads TS 6. Until that is
+adopted, the rule above stands. Once all three hold, TS 6 and the
+`@typescript/native` alias go, and this file goes with AGENTS.md §3. Root's
+`typescript-ast-parser` alias, which is TS 6 for the scripts and tests that walk
+an AST, has to move to the new API first.
