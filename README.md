@@ -276,8 +276,8 @@ decision, recorded in [`docs/decisions.md`](docs/decisions.md).
   indexes, and status moderation
 - **Package Manager**: `pnpm` Workspaces — `web/`, `sdk/` and `shared/` are
   separate packages. TypeScript versions differ across the repo on purpose:
-  Svelte is type-checked on a 7.1 beta, with TypeScript 6 kept beside it for the
-  tools that still need it; see
+  everything is type-checked on TypeScript 7.1, with TypeScript 6 kept beside it
+  for the tools that still need it; see
   [AGENTS.md §3](AGENTS.md#3-typescript-is-split-by-package--on-purpose).
 
 ---

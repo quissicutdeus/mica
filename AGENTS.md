@@ -264,16 +264,17 @@ reading a ticket, commit-message shape, PR body, filing a backlog item.
 
 ## 3. TypeScript is split by package — on purpose
 
-| Package                     | Version                | Checked by                                       |
-| --------------------------- | ---------------------- | ------------------------------------------------ |
-| root (`client/`, `server/`) | **7.0** (Go-native)    | `tsc --noEmit -p <target>/tsconfig.json`         |
-| `web/`                      | **7.1 beta** + **6**   | `svelte-check` on 7.1; `tsconfig.node.json` on 6 |
-| `sdk/`                      | **7.1 beta** + **7.0** | `svelte-check` whole; root `tsc` over pure core  |
+| Package                     | Version             | Checked by                                       |
+| --------------------------- | ------------------- | ------------------------------------------------ |
+| root (`client/`, `server/`) | **7.1** (Go-native) | `tsc --noEmit -p <target>/tsconfig.json`         |
+| `web/`                      | **7.1** + **6**     | `svelte-check` on 7.1; `tsconfig.node.json` on 6 |
+| `sdk/`                      | **7.1** + **6**     | `svelte-check` whole; root `tsc` over pure core  |
 
 Deliberate: `svelte-check` reaches 7.1's native API through the
 `@typescript/native` alias (`--tsgo-experimental-api`; never plain `--tsgo`) and
 needs TS 6 beside it, as does `typescript-eslint`. A bare `tsc` in `web/` or
-`sdk/` is the 7.1 beta. Do not "align" the versions (§2.6).
+`sdk/` is that 7.1 alias, not TS 6. Do not "align" the versions (§2.6): TS 6
+stays until `typescript-eslint` runs without it.
 
 - **Run `pnpm typecheck`, never `typecheck:web` alone.** The targets run
   different compilers, so one proves nothing about another.

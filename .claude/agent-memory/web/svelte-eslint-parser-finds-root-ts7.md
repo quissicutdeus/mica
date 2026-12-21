@@ -6,9 +6,10 @@ script is not `lang="ts"`: no `<script>` at all, or a bare `<script>`. It calls
 `loadNewestModule("typescript")`, which tries three requires (from eslint's
 directory, from cwd, from the parser's own directory) and keeps the **highest
 version**. From the pnpm virtual store, the eslint and self lookups walk up to
-the repo root's `node_modules/typescript`, which is root's TS **7.0.2**, and TS
-7's `"."` export is `lib/version.cjs`: `{ version, versionMajorMinor }` and
-nothing else. So `ts.NodeFlags` is undefined, and the error reads
+the repo root's `node_modules/typescript`, which is root's TS **7** (7.0.2 then;
+7.1.2 since MICA-493), and TS 7's `"."` export is `lib/version.cjs`:
+`{ version, versionMajorMinor }` and nothing else. So `ts.NodeFlags` is
+undefined, and the error reads
 `Cannot read properties of undefined (reading 'JavaScriptFile')`.
 
 **Why:** MICA-401, held by MICA-402. On dev at `e4292f51`, `WidgetProbe.svelte`
