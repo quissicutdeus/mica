@@ -118,12 +118,11 @@ import { SDK_CONTRACT_VERSION } from './version';
  *   could be renamed or deleted outright with every gate green, at the level of names;
  *   MICA-185 closed it one level down, at the level of a type's field names and a union's
  *   members (`BASELINE_TYPE_SHAPES`). What that arm still does not read, said plainly: a
- *   field's **type text** (`bg: string` becoming `bg: TileClass`), a field going from
- *   optional to required, and the shape of anything that is not an object or a literal
- *   union — a function type like `PageReader`, an index signature like `M3Tokens`. Each is
- *   a real break this file is blind to, and each is deferred rather than forgotten: the
- *   member encoding carries optionality already, so the second is a differ change and not
- *   a re-freeze when somebody wants it.
+ *   field's **type text** (`bg: string` becoming `bg: TileClass`) and the shape of anything
+ *   that is not an object or a literal union — a function type like `PageReader`, an index
+ *   signature like `M3Tokens`. Each is a real break this file is blind to, and each is
+ *   deferred rather than forgotten. A field's optionality is compared, both ways, since
+ *   MICA-434.
  * - **Behaviour behind a name that did not move.** A prop keeping its name and meaning
  *   something else is invisible here and always will be.
  * - **`@mica/sdk/testing`.** Test-only, aliased for this repo's own suites and not for
@@ -536,6 +535,11 @@ interface TypedEntry {
    */
   hooks: Record<string, string[]>;
   /**
+   * MICA-400. Every exported `create*` factory, and the members of the object it returns —
+   * on the same terms as `hooks`, absent rather than empty when there is nothing to read.
+   */
+  factories: Record<string, string[]>;
+  /**
    * MICA-185. Every type-only export whose shape can be enumerated, and that shape — the
    * fields of an object type, or the members of a literal union — in the encoding
    * `shapeMembers` describes.
@@ -597,9 +601,8 @@ interface TypedEntry {
  *   outside it. An **index signature** (`M3Tokens`, `Messages`) has
  *   no named members at all.
  *
- * Optionality is carried in the encoding and **not compared**, matching the hook arm: a
- * field going from optional to required is a real narrowing this does not report, and it is
- * a differ change rather than a re-freeze when somebody wants it.
+ * Optionality is carried in the encoding and compared in both directions (MICA-434): see
+ * the shape arm of `breakingChanges` for why each is a break.
  */
 const shapeMembers = (checker: any, symbol: any): string[] | null => {
   if ((symbol.declarations ?? []).length === 0) return null;
@@ -646,6 +649,15 @@ const shapeMembers = (checker: any, symbol: any): string[] | null => {
 const HOOK_NAME = /^use[A-Z]/;
 
 /**
+ * MICA-400. A store factory by name — `create` followed by a capital: `createCrudStore`,
+ * `createPagedStore`, `createReactionStore`. What one returns is destructured exactly as a
+ * hook's is, and `createCrudStore`'s return type is published under no name, so neither the
+ * hook arm nor the shape arm reads it. Freezing it as a factory return is what holds it
+ * without making `CrudStore` a public type, which would be a one-way door of its own.
+ */
+const FACTORY_NAME = /^create[A-Z]/;
+
+/**
  * The members of what a hook returns, or `null` when there is nothing to freeze.
  *
  * Read off the hook's **call signature** through the checker rather than off `Facets` in
@@ -663,7 +675,11 @@ const HOOK_NAME = /^use[A-Z]/;
  * conservative answer: a member an add-on cannot reach without narrowing is not one this
  * gate should promise.
  */
-const returnMembers = (checker: any, symbol: any): string[] | null => {
+const returnMembers = (
+  checker: any,
+  symbol: any,
+  overloads: 'last' | 'every' = 'last'
+): string[] | null => {
   const declaration = symbol.valueDeclaration ?? (symbol.declarations ?? [])[0];
   if (declaration === undefined) return null;
 
@@ -671,14 +687,25 @@ const returnMembers = (checker: any, symbol: any): string[] | null => {
   const signatures = type.getCallSignatures();
   if (signatures.length === 0) return null;
 
-  const returned = checker.getReturnTypeOfSignature(signatures[signatures.length - 1]);
-  const members: string[] = checker
-    .getPropertiesOfType(returned)
-    // A synthetic member the compiler invented (`__@iterator`, an index signature's
-    // placeholder) is not a name anybody writes, so it is not part of the contract.
-    .filter((member: any) => !member.name.startsWith('__'))
-    .map((member: any) => `${member.name}${member.flags & ts.SymbolFlags.Optional ? '?' : ''}`)
-    .sort();
+  const read = (signature: any): string[] =>
+    checker
+      .getPropertiesOfType(checker.getReturnTypeOfSignature(signature))
+      // A synthetic member the compiler invented (`__@iterator`, an index signature's
+      // placeholder) is not a name anybody writes, so it is not part of the contract.
+      .filter((member: any) => !member.name.startsWith('__'))
+      .map((member: any) => `${member.name}${member.flags & ts.SymbolFlags.Optional ? '?' : ''}`);
+
+  // MICA-400. A factory is read over **every** overload and keeps what all of them return
+  // alike — `createCrudStore`'s declaration form and its string form both hand back a
+  // `CrudStore`, and a member only one door returns is not one an add-on can count on,
+  // the same conservative answer a union return gets.
+  const members =
+    overloads === 'last'
+      ? read(signatures[signatures.length - 1]).sort()
+      : signatures
+          .map(read)
+          .reduce((common: string[], next: string[]) => common.filter((m) => next.includes(m)))
+          .sort();
 
   return members.length === 0 ? null : members;
 };
@@ -845,6 +872,7 @@ const typecheckerExports = (): Record<string, TypedEntry> => {
     const values: string[] = [];
     const types: string[] = [];
     const hooks: Record<string, string[]> = {};
+    const factories: Record<string, string[]> = {};
     const shapes: Record<string, string[]> = {};
     const signatures: Record<string, string[] | null> = {};
     const components: string[] = [];
@@ -870,6 +898,10 @@ const typecheckerExports = (): Record<string, TypedEntry> => {
         const members = returnMembers(checker, resolved);
         if (members !== null) hooks[exported.name] = members;
       }
+      if (isValue && FACTORY_NAME.test(exported.name)) {
+        const members = returnMembers(checker, resolved, 'every');
+        if (members !== null) factories[exported.name] = members;
+      }
       if (isValue) {
         // MICA-460. Same program again; a signature is one more question of the symbol.
         const declaration = resolved.valueDeclaration ?? resolved.declarations[0];
@@ -892,6 +924,7 @@ const typecheckerExports = (): Record<string, TypedEntry> => {
       values: values.sort(),
       types: types.sort(),
       hooks,
+      factories,
       shapes,
       signatures,
       components: components.sort()
@@ -2271,6 +2304,47 @@ const BASELINE_HOOK_RETURNS: Record<string, string[]> = {
 };
 
 /**
+ * MICA-400. What every exported store factory returns, as of `BASELINE_VERSION`.
+ *
+ * `createCrudStore`'s return gained `error` and nothing froze it: the hook arm reads only
+ * `use*` names, and the shape arm reads only published types — `PagedStore` is one, so
+ * `createPagedStore`'s `error` was already held through it, but the barrels publish
+ * `CrudEvents` and `CrudOptions` and no `CrudStore`. Publishing that type would hold it
+ * too, and would also be a new name on the surface forever; this holds it without one.
+ *
+ * Encoded like `BASELINE_HOOK_RETURNS`, frozen on the same terms, and read the same way
+ * from both barrels that publish a factory — `index.ts` and `addon.ts` export the same
+ * three — so an add-on is held to it exactly as a core app is. A member present on every
+ * overload is what is frozen; see `returnMembers`.
+ */
+const BASELINE_FACTORY_RETURNS: Record<string, string[]> = {
+  createCrudStore: [
+    'add',
+    'delete',
+    'error',
+    'load',
+    'loaded',
+    'patch',
+    'set',
+    'subscribe',
+    'update'
+  ],
+  createPagedStore: [
+    'error',
+    'hasMore',
+    'insert',
+    'load',
+    'loadMore',
+    'loaded',
+    'prepend',
+    'remove',
+    'replace',
+    'subscribe'
+  ],
+  createReactionStore: ['load', 'subscribe', 'toggle']
+};
+
+/**
  * The members the **add-on** barrel's hooks leave out of what `index.ts`'s return, keyed
  * by hook. They were taken off the add-on types on 2026-10-19 in the add-on boundary wave,
  * and the contract stayed at 1 because SDK 1 is unreleased.
@@ -3141,7 +3215,12 @@ interface Break {
     | 'shape could not be read'
     | 'vocabulary member removed'
     | 'hook return member removed'
+    | 'hook return member became optional'
+    | 'factory return member removed'
+    | 'factory return member became optional'
     | 'type field removed'
+    | 'type field became optional'
+    | 'type field became required'
     | 'type union member removed';
 }
 
@@ -3168,9 +3247,65 @@ interface Surface {
   types?: Record<string, string[]>;
   /** What each exported hook returns, keyed by hook name. Optional on the same terms. */
   hooks?: Record<string, string[]>;
+  /** What each exported `create*` factory returns (MICA-400). Optional on the same terms. */
+  factories?: Record<string, string[]>;
   /** The shape of each exported type, keyed by type name. Optional on the same terms. */
   shapes?: Record<string, string[]>;
 }
+
+/**
+ * A member list keyed by the name a reader writes, valued by whether it is optional — the
+ * `defaults()` treatment for a return object or a type's fields, so the differ can tell a
+ * member that went away from one that merely changed optionality (MICA-434).
+ */
+const optionality = (members: string[]): Map<string, boolean> =>
+  new Map(members.map((m) => [m.replace(/\?$/, ''), m.endsWith('?')]));
+
+/**
+ * What a hook or a factory returns, frozen against what it returns now.
+ *
+ * Removal-only in spirit, like every other arm: an added member breaks nobody. One change
+ * of optionality is a break too, and it is the one direction a returned object has — a
+ * member going **required to optional** hands every add-on that destructured it a
+ * `T | undefined` it never checked (MICA-434). The reverse narrows what the caller is given
+ * to something it already handled, so it is a widening and passes.
+ *
+ * A name that is gone entirely is already an `export removed` line. One still exported
+ * whose return shape came back unreadable is a parse that went blind, and skipping it is
+ * the fail-open AGENTS.md names — so it is reported, which is also what fires when a hook or
+ * factory stops returning an object at all.
+ */
+const returnBreaks = (
+  live: Surface,
+  now: Record<string, string[]> | undefined,
+  frozen: Record<string, string[]> | undefined,
+  kind: 'hook' | 'factory'
+): Break[] => {
+  const breaks: Break[] = [];
+  for (const [name, members] of Object.entries(frozen ?? {})) {
+    if (!(name in (now ?? {}))) {
+      const stillExported = Object.values(live.exports).some((names) => names.includes(name));
+      if (stillExported) {
+        breaks.push({ where: name, what: 'what it returns', kind: 'shape could not be read' });
+      }
+      continue;
+    }
+    const current = optionality(now?.[name] ?? []);
+    for (const [member, wasOptional] of optionality(members)) {
+      const isOptional = current.get(member);
+      if (isOptional === undefined) {
+        breaks.push({
+          where: name,
+          what: wasOptional ? `${member}?` : member,
+          kind: `${kind} return member removed`
+        });
+      } else if (isOptional && !wasOptional) {
+        breaks.push({ where: name, what: member, kind: `${kind} return member became optional` });
+      }
+    }
+  }
+  return breaks;
+};
 
 const breakingChanges = (live: Surface, baseline: Surface): Break[] => {
   const breaks: Break[] = [];
@@ -3242,32 +3377,16 @@ const breakingChanges = (live: Surface, baseline: Surface): Break[] => {
   //
   // Removal-only, like every other arm: an added member breaks nobody, and this gate is on
   // record (see the header) that a gate demanding paperwork for a widening is a gate
-  // somebody switches off. Two things it therefore does not see, said plainly: a member
-  // that stays but changes type, and one that goes from required to optional — the second
-  // is a real narrowing, and reporting it wants the `defaults()` treatment the prop arm
-  // gets. The optionality is captured in the baseline so that is a differ change and not a
-  // re-freeze when somebody wants it.
-  for (const [hook, members] of Object.entries(baseline.hooks ?? {})) {
-    if (!(hook in (live.hooks ?? {}))) {
-      // Same shape as the props arm: a hook that is gone entirely is already an
-      // `export removed` line, but one still exported whose return shape came back
-      // unreadable is a parse that went blind, and skipping it is the fail-open AGENTS.md
-      // names. `returnMembers` returns `null` for a hook with nothing to freeze, so this
-      // fires when a hook stops returning an object at all — which is itself a break.
-      const stillExported = Object.values(live.exports).some((names) => names.includes(hook));
-      if (stillExported) {
-        breaks.push({ where: hook, what: 'what it returns', kind: 'shape could not be read' });
-      }
-      continue;
-    }
-    const now = new Set((live.hooks?.[hook] ?? []).map((m) => m.replace(/\?$/, '')));
-    for (const member of members) {
-      const name = member.replace(/\?$/, '');
-      if (!now.has(name)) {
-        breaks.push({ where: hook, what: member, kind: 'hook return member removed' });
-      }
-    }
-  }
+  // somebody switches off. One thing it therefore does not see, said plainly: a member
+  // that stays but changes type. A member going required to optional is reported since
+  // MICA-434 — see `returnBreaks`.
+  breaks.push(...returnBreaks(live, live.hooks, baseline.hooks, 'hook'));
+  // MICA-400. The same reading, for a factory. `createCrudStore` hands back a store an
+  // add-on destructures exactly as it destructures a hook — `const { items, error } =
+  // createCrudStore(...)` — and its return type, `CrudStore`, is published under no name,
+  // so neither the hook arm nor the shape arm below ever saw it. `error` was added to it
+  // and frozen nowhere; this is where it is frozen.
+  breaks.push(...returnBreaks(live, live.factories, baseline.factories, 'factory'));
 
   // MICA-185. The type arm above reads a name at the entry point and stops; this one reads
   // the shape behind it. `AppTile.fg` becoming `AppTile.glyph` moves no export, no type
@@ -3291,9 +3410,13 @@ const breakingChanges = (live: Surface, baseline: Surface): Break[] => {
   // `switch` at the add-on's next build and nothing at runtime — the same shape, the same
   // answer.
   //
-  // Optionality is compared by stripping the `?`, as the hook arm does, so a field going
-  // required-to-optional (a widening) and optional-to-required (a narrowing) both pass.
-  // The second is a blind spot and it is stated as a test below.
+  // Optionality is compared, in both directions (MICA-434). It used to be stripped, and
+  // that hid a real break each way: a field going **required to optional** hands every
+  // reader a `T | undefined` it never checked for — `Contact.citizenid` under MICA-433 —
+  // and one going **optional to required** refuses every writer that left it out. A
+  // published type is read by some add-ons and written by others, and this file cannot
+  // tell which, so both are reported. Each such change is then recorded in the baseline
+  // deliberately, with a comment saying why, as the MICA-433 lines below already are.
   for (const [name, members] of Object.entries(baseline.shapes ?? {})) {
     if (!(name in (live.shapes ?? {}))) {
       // Same shape as the props and hook arms: a type that is gone entirely is already a
@@ -3306,13 +3429,20 @@ const breakingChanges = (live: Surface, baseline: Surface): Break[] => {
       }
       continue;
     }
-    const now = new Set((live.shapes?.[name] ?? []).map((m) => m.replace(/\?$/, '')));
-    for (const member of members) {
-      if (!now.has(member.replace(/\?$/, ''))) {
+    const now = optionality(live.shapes?.[name] ?? []);
+    for (const [member, wasOptional] of optionality(members)) {
+      const isOptional = now.get(member);
+      if (isOptional === undefined) {
+        breaks.push({
+          where: name,
+          what: wasOptional ? `${member}?` : member,
+          kind: member.startsWith('|') ? 'type union member removed' : 'type field removed'
+        });
+      } else if (isOptional !== wasOptional) {
         breaks.push({
           where: name,
           what: member,
-          kind: member.startsWith('|') ? 'type union member removed' : 'type field removed'
+          kind: isOptional ? 'type field became optional' : 'type field became required'
         });
       }
     }
@@ -3835,6 +3965,9 @@ describe('the SDK public surface (MICA-125)', () => {
   // Read off `@mica/sdk` alone, and not off every entry point merged. See
   // `freezes what every published hook returns` below for why that is the whole scope.
   const hooksNow = typedNow['@mica/sdk'].hooks;
+  // MICA-400. The same scope as `hooksNow`; `addon.ts` is held to the same baseline in
+  // `breaks no add-on through the factories its own barrel types`.
+  const factoriesNow = typedNow['@mica/sdk'].factories;
   // MICA-185. Scoped to `@mica/sdk` on the same terms as `hooksNow`; see `reads the shape
   // of every published type` for the assertion that this still covers `addon.ts`.
   const shapesNow = typedNow['@mica/sdk'].shapes;
@@ -3980,6 +4113,16 @@ describe('the SDK public surface (MICA-125)', () => {
       expect(Object.values(BASELINE_HOOK_RETURNS).flat().length).toBeGreaterThanOrEqual(250);
       expect(Object.keys(hooksNow).length).toBeGreaterThanOrEqual(45);
       expect(Object.values(hooksNow).flat().length).toBeGreaterThanOrEqual(250);
+      // MICA-400. The factory arm goes quiet the same way, and is small enough that a floor
+      // is the whole list: every frozen factory must still be read off the live checker.
+      expect(
+        Object.keys(BASELINE_FACTORY_RETURNS).length,
+        'the frozen factory-return baseline is missing — restore it rather than letting the ' +
+          'gate go quiet'
+      ).toBeGreaterThanOrEqual(3);
+      expect(Object.keys(factoriesNow).sort()).toEqual(
+        expect.arrayContaining(Object.keys(BASELINE_FACTORY_RETURNS))
+      );
       // MICA-185. Same reasoning for the shape arm: if `getDeclaredTypeOfSymbol` stopped
       // resolving, `shapesNow` would come back `{}` and every frozen type would be reported
       // as unreadable — loud. These floors keep the *baseline* side as loud, so a
@@ -4115,6 +4258,7 @@ describe('the SDK public surface (MICA-125)', () => {
         vocabularies: vocabulariesNow,
         types: typesNow,
         hooks: hooksNow,
+        factories: factoriesNow,
         shapes: shapesNow
       },
       {
@@ -4123,6 +4267,7 @@ describe('the SDK public surface (MICA-125)', () => {
         vocabularies: BASELINE_VOCABULARIES,
         types: BASELINE_TYPE_EXPORTS,
         hooks: BASELINE_HOOK_RETURNS,
+        factories: BASELINE_FACTORY_RETURNS,
         shapes: BASELINE_TYPE_SHAPES
       }
     ).map(describeBreak);
@@ -4144,6 +4289,34 @@ describe('the SDK public surface (MICA-125)', () => {
         'compiled against it. `typecheck` being green is not evidence either way; it says ' +
         'the shell still compiles, not that a published bundle does. Adding an export, an ' +
         'optional prop, a field or a union member needs none of that and does not reach here.'
+    ).toEqual([]);
+  });
+
+  /**
+   * MICA-400. The factory arm above reads `index.ts`; `addon.ts` exports the same three
+   * factories and types them alike today, but nothing makes it, so the add-on barrel is held
+   * to the same frozen returns on its own rather than by assumption.
+   */
+  it('breaks no add-on through the factories its own barrel types', () => {
+    const entry = '@mica/sdk (add-on bundle)';
+    const published = new Set(exportsNow[entry]);
+    const baseline = Object.fromEntries(
+      Object.entries(BASELINE_FACTORY_RETURNS).filter(([name]) => published.has(name))
+    );
+
+    expect(Object.keys(baseline).length).toBeGreaterThan(0);
+    expect(
+      breakingChanges(
+        {
+          exports: { [entry]: exportsNow[entry] },
+          props: {},
+          factories: typedNow[entry].factories
+        },
+        { exports: {}, props: {}, factories: baseline }
+      ).map(describeBreak),
+      'an add-on destructures what these factories return, and `addon.ts` no longer types ' +
+        'it. That is a contract break; restore the source and return it to the lead as a ' +
+        'finding rather than editing BASELINE_FACTORY_RETURNS or SDK_CONTRACT_VERSION.'
     ).toEqual([]);
   });
 
@@ -4754,18 +4927,54 @@ describe('the SDK public surface (MICA-125)', () => {
       ).toEqual([]);
     });
 
-    it('does not report an optional member that became required, or the reverse', () => {
-      // A member gaining a default-like optionality is a narrowing this arm deliberately
-      // does not see (see the differ). Stated as a test rather than only as a comment, so
-      // the day somebody wants it, this is the line that has to change and the blind spot
-      // is not discovered by an add-on.
+    it('reports a returned member that became optional, and not the reverse', () => {
+      // MICA-434. Every add-on that destructured `setTheme` now holds a `T | undefined` it
+      // never checked. The other direction hands it something it already handled.
       const entry = { '@mica/sdk': ['useTheme'] };
       expect(
         breakingChanges(
           { ...surface(entry), hooks: { useTheme: ['setTheme?'] } },
           { ...surface(entry), hooks: { useTheme: ['setTheme'] } }
+        ).map(describeBreak)
+      ).toEqual(['useTheme: setTheme (hook return member became optional)']);
+      expect(
+        breakingChanges(
+          { ...surface(entry), hooks: { useTheme: ['setTheme'] } },
+          { ...surface(entry), hooks: { useTheme: ['setTheme?'] } }
         )
       ).toEqual([]);
+    });
+
+    it('reports a member dropped from what a factory returns (MICA-400)', () => {
+      // `createCrudStore` losing `error`: the export stays, `CrudStore` is published under
+      // no name, and every add-on reading `error` gets `undefined`.
+      const entry = { '@mica/sdk': ['createCrudStore'] };
+      expect(
+        breakingChanges(
+          { ...surface(entry), factories: { createCrudStore: ['load', 'loaded'] } },
+          { ...surface(entry), factories: { createCrudStore: ['error', 'load', 'loaded'] } }
+        ).map(describeBreak)
+      ).toEqual(['createCrudStore: error (factory return member removed)']);
+      expect(
+        breakingChanges(
+          { ...surface(entry), factories: { createCrudStore: ['error?', 'load'] } },
+          { ...surface(entry), factories: { createCrudStore: ['error', 'load'] } }
+        ).map(describeBreak)
+      ).toEqual(['createCrudStore: error (factory return member became optional)']);
+      expect(
+        breakingChanges(
+          { ...surface(entry), factories: {} },
+          { ...surface(entry), factories: { createCrudStore: ['error'] } }
+        ).map(describeBreak)
+      ).toEqual(['createCrudStore: what it returns (shape could not be read)']);
+    });
+
+    it('freezes what every published factory returns', () => {
+      // The literal above is driven through a pure differ; this holds the encoding it is
+      // written in to what the live checker actually produces, `error` included.
+      expect(factoriesNow.createCrudStore).toContain('error');
+      expect(factoriesNow.createPagedStore).toContain('error');
+      expect(factoriesNow).not.toHaveProperty('byNewest');
     });
 
     it('reports a hook whose return shape stopped being readable', () => {
@@ -4867,23 +5076,30 @@ describe('the SDK public surface (MICA-125)', () => {
       ).toEqual([]);
     });
 
-    it('does not report a field that became required, or the reverse', () => {
-      // The optionality blind spot, stated as a test on the same terms as the hook arm's:
-      // this is the line that changes the day somebody wants it reported.
+    it('replays MICA-434: reports a field that became optional, and one that became required', () => {
+      // The differ used to strip `?` before comparing, so `x: T` becoming `x?: T` — every
+      // reader handed a `T | undefined` — passed in silence. A published type is read by
+      // some add-ons and written by others, so both directions are breaks.
       const entry = { '@mica/sdk': [] as string[] };
       const types = { '@mica/sdk': ['CrudEvents'] };
       expect(
         breakingChanges(
-          { ...surface(entry), types, shapes: { CrudEvents: ['list', 'remove'] } },
-          { ...surface(entry), types, shapes: { CrudEvents: ['list', 'remove?'] } }
-        )
-      ).toEqual([]);
-      expect(
-        breakingChanges(
           { ...surface(entry), types, shapes: { CrudEvents: ['list?'] } },
           { ...surface(entry), types, shapes: { CrudEvents: ['list'] } }
-        )
-      ).toEqual([]);
+        ).map(describeBreak)
+      ).toEqual(['CrudEvents: list (type field became optional)']);
+      expect(
+        breakingChanges(
+          { ...surface(entry), types, shapes: { CrudEvents: ['list', 'remove'] } },
+          { ...surface(entry), types, shapes: { CrudEvents: ['list', 'remove?'] } }
+        ).map(describeBreak)
+      ).toEqual(['CrudEvents: remove (type field became required)']);
+      expect(
+        breakingChanges(
+          { ...surface(entry), types, shapes: { CrudEvents: [] } },
+          { ...surface(entry), types, shapes: { CrudEvents: ['remove?'] } }
+        ).map(describeBreak)
+      ).toEqual(['CrudEvents: remove? (type field removed)']);
     });
 
     it('reports a type whose shape stopped being readable, once', () => {

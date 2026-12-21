@@ -61,5 +61,7 @@ in its own file and gets a line here.
   — MICA-509; JS fallback timers in web/src are coupled to the durations
 - [Minifier keeps the last of a prefix pair](minifier-keeps-last-of-a-prefix-pair.md)
   — prefixed first; only a build shows it; lightningcss via vite (MICA-510)
+- [Signature arm sees return members](signature-arm-sees-return-members.md) —
+  BASELINE_SIGNATURES caught a dropped `error` as "signature changed" (MICA-400)
 - [A linked template hides node_modules traps](linked-template-hides-node-modules-traps.md)
   — only the packed build sees Node refuse type stripping (MICA-461)
