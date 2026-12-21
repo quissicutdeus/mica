@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
 /**
  * The add-on template, built against `@mica/sdk` as `pnpm pack` publishes it (MICA-461).
@@ -75,6 +76,15 @@ const TOOLCHAIN = [
   'jsdom'
 ];
 
+/**
+ * Every child runs uncoloured, and its output is stripped of escape codes anyway.
+ *
+ * CI's runner sets `FORCE_COLOR`, so a child vitest wrote `Tests` and `1 passed` with ANSI
+ * codes between them and `/Tests\s+1 passed/` missed a run that had passed (CI run 1973).
+ * Locally nothing forces colour, so it was green here. Both halves, because either alone
+ * leaves a way back: a tool that ignores `NO_COLOR` still colours, and stripping alone
+ * would leave the child's own behaviour depending on the runner's environment.
+ */
 const run = (
   cmd: string,
   args: string[],
@@ -82,13 +92,14 @@ const run = (
   env: NodeJS.ProcessEnv = process.env
 ): Promise<{ code: number; output: string }> =>
   new Promise((resolve) => {
+    const { FORCE_COLOR: _forced, ...rest } = env;
     execFile(
       cmd,
       args,
-      { cwd, env, timeout: 170_000, maxBuffer: 16 * 1024 * 1024 },
+      { cwd, env: { ...rest, NO_COLOR: '1' }, timeout: 170_000, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => {
         const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
-        resolve({ code, output: `${stdout}\n${stderr}` });
+        resolve({ code, output: stripVTControlCharacters(`${stdout}\n${stderr}`) });
       }
     );
   });
