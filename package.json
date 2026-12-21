@@ -92,7 +92,7 @@
     "prettier-plugin-svelte": "^4.2.0",
     "stylelint": "^18.1.0",
     "stylelint-no-unsupported-browser-features": "^8.1.2",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "typescript-ast-parser": "npm:typescript@~6.0.3",
     "vitest": "^5.1.2",
     "yaml": "^2.9.1"

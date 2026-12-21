@@ -6,9 +6,9 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 /**
- * Root's own `typescript` is pinned to 7.x (AGENTS.md §3) and ships with no stable
- * programmatic compiler API until 7.1 — `createSourceFile`, `forEachChild` and the
- * `isXxx` guards are all `undefined` on it today. `web/` already carries 6.0.3 as a real
+ * Root's own `typescript` is pinned to 7.x (AGENTS.md §3), whose main export is only a
+ * version string, and whose 7.1 API under `typescript/sync` has no `createSourceFile` or
+ * `forEachChild` — 6's API is what this parses with. `web/` already carries 6.0.3 as a real
  * devDependency for `svelte-check`, so this pulls that exact version in under an alias
  * (`typescript-ast-parser` in `package.json`) rather than adding a second parsing library
  * or reaching across the workspace boundary into `web/node_modules` by a relative path.

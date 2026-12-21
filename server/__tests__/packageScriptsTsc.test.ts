@@ -10,7 +10,7 @@ import { parse } from 'yaml';
 /**
  * No script in `web/` or `sdk/` says a bare `tsc` (MICA-487).
  *
- * Both packages carry `@typescript/native` (an alias for TypeScript 7.1 beta) beside
+ * Both packages carry `@typescript/native` (an alias for TypeScript 7.1) beside
  * `typescript` 6. The alias ships its own `tsc` bin, which wins `node_modules/.bin/tsc`,
  * while `require('typescript')` still answers 6. So a bare `tsc` there changes compiler
  * without saying so, and passes. The script has to name the compiler by path.

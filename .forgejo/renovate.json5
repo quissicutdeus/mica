@@ -57,19 +57,24 @@
       matchUpdateTypes: ['minor', 'patch']
     },
     {
-      // svelte-check cannot run on TypeScript 7 yet (docs/typescript-split.md),
-      // so web/, sdk/, the add-on template (which runs svelte-check too) and
-      // root's typescript-ast-parser alias stay on 6. Root's own typescript
-      // is not held.
-      matchPackageNames: ['typescript'],
+      // web/ and sdk/ keep TypeScript 6 as `typescript` beside 7 under the
+      // `@typescript/native` alias (docs/typescript-split.md): svelte-check's
+      // --tsgo-experimental-api will not start without a 6, and
+      // typescript-eslint caps below 6.1. The add-on template's svelte-check
+      // runs on its 6 alone. Root's own typescript is not held.
+      // matchDepNames, not matchPackageNames: the alias's package name is
+      // `typescript` too, so a package-name rule held it below 7, and it sat
+      // on 7.1.0-beta after 7.1.2 shipped.
+      matchDepNames: ['typescript'],
       matchFileNames: ['web/package.json', 'sdk/package.json', 'tools/addon-template/package.json'],
       allowedVersions: '<7'
     },
     {
-      // Root's alias for TypeScript 6 (npm:typescript@~6.0.3), there for the
-      // same reason. matchDepNames, not matchPackageNames: an alias's package
-      // name is the real one, `typescript`, so a package-name rule never
-      // matched it and a dry run proposed 7.
+      // Root's alias for TypeScript 6 (npm:typescript@~6.0.3): tooling that
+      // asks the compiler a question needs 6's API, which root's typescript
+      // does not export. matchDepNames, not matchPackageNames, for the same
+      // reason as above: a package-name rule never matched it and a dry run
+      // proposed 7.
       matchDepNames: ['typescript-ast-parser'],
       allowedVersions: '<7'
     },

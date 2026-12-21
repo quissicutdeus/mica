@@ -9,10 +9,10 @@
  * the set of files that gets that treatment is exactly the right one.
  *
  * `sdk/` contains `.svelte` files, so it needs `svelte-check`, which reads them with
- * TypeScript 7.1 (beta) through the `@typescript/native` alias (AGENTS.md §3). But only five
+ * TypeScript 7.1 through the `@typescript/native` alias (AGENTS.md §3). But only five
  * of the package's non-test `.ts` files actually reach a `.svelte` — the barrels `index.ts`,
  * `addon.ts`, `core.ts`, `components.ts`, `icons.ts`; the script prints the counts. The rest
- * are ordinary TypeScript and are held to the same TS 7.0 `tsc` that already checks
+ * are ordinary TypeScript and are held to the same root TS 7 `tsc` that already checks
  * `client/` and `server/`, through `sdk/tsconfig.tsc.json`.
  *
  * ## This is additive, and that is worth being exact about
@@ -60,8 +60,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
-// TS 6, aliased at the root precisely so a programmatic compiler API is available while
-// root's bare `typescript` is 7.x (which does not ship one until 7.1).
+// TS 6, aliased at the root precisely so a programmatic compiler API is available: root's
+// bare `typescript` is 7.x, whose main export is only a version string, and 7.1's API under
+// `typescript/sync` and `typescript/ast` has neither `preProcessFile` nor
+// `parseJsonConfigFileContent`.
 const ts = createRequire(import.meta.url)('typescript-ast-parser');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

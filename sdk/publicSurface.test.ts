@@ -504,8 +504,8 @@ const liveExports = (): Record<string, string[]> =>
 /**
  * TypeScript 6, reached under an alias.
  *
- * Root's bare `typescript` is 7.0.2, which ships **no** programmatic compiler API — that
- * lands in 7.1 (AGENTS.md §3), and `ts.createProgram` is simply absent before it. Root
+ * Root's bare `typescript` is 7.1, whose main export is only a version string; its API lives
+ * under subpaths (`typescript/sync`, `typescript/ast`) and has no `ts.createProgram`. Root
  * therefore installs 6.0.3 a second time under the name `typescript-ast-parser`, for tooling
  * that has to ask the compiler a question rather than run it. `scripts/check-sdk-partition.js`
  * reaches it exactly this way and is the in-repo precedent.

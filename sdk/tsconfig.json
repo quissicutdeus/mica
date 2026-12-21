@@ -21,7 +21,7 @@
     "moduleDetection": "force",
     /**
      * MICA-172, MICA-486. This package contains `.svelte` files, so it needs `svelte-check`,
-     * which now reads its types with TypeScript 7.1 (beta) through the
+     * which now reads its types with TypeScript 7.1 through the
      * `@typescript/native` alias and `--tsgo-experimental-api` — the same as `web/`. The
      * bare `typescript` here stays 6.x beside it: `svelte-check` refuses to start without
      * it and `typescript-eslint` loads it. So a bare `typescript` and the compiler that

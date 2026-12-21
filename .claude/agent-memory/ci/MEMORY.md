@@ -19,3 +19,4 @@ lane needs goes to `lane-protocol` instead.
   build-test.yml `supersede` job cancels older push runs; new jobs must need it
 - [A superseded run, as the API shows it](superseded-run-shape.md) — job ends
   cancelled; proof is the job log; hand-cancelled 1871/1878 have no such job
+- [A Renovate package-name rule also holds npm aliases](renovate-package-rule-holds-npm-aliases.md)
