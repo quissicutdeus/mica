@@ -64,6 +64,7 @@ transcript that spawned the name.
 - Commit, push, and move tickets. Lanes build code and tests; the record —
   `README.md`, `CHANGELOG.md`, `docs/`, Forgejo issues, and every update to the
   owner — is yours, and a `docs` lane writes it only on your brief.
-- Run the full `pnpm verify` over the exact tree a ticket lands in, or have one
-  `verify` lane run it, before committing.
+- Commit each ticket on the AGENTS.md §9 gate for what it touched, and run the
+  full `pnpm verify` over the exact tree a batch is pushed from, or have one
+  `verify` lane run it, before pushing.
 - Tell the owner what was not verified. No suite starts the game.

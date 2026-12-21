@@ -15,9 +15,26 @@ every code-writing agent type preloads; do not repeat it in a brief.
 
 ## The owner's working rules
 
-- **One ticket at a time when building.** Implement, gate, commit and land a
-  ticket before starting the next; do not open several tickets' worth of changes
-  in one tree. Filing tickets in bulk is fine.
+- **Several tickets may be in flight when their file sets are disjoint**
+  (2026-12-21, replacing "one ticket at a time"). Each ticket is still gated and
+  committed on its own, by path; two tickets in one file are one lane with two
+  commits, as below. Filing tickets in bulk is fine.
+- **Gate per ticket by what it touched; run the full suite once per batch**
+  (2026-12-21). A ticket commits locally once the AGENTS.md §9 gate for what it
+  touched passes — e2e only for `web/`, and then only the specs it touched. One
+  full `pnpm verify`, run in a landing worktree in the background so the lanes
+  keep working, covers the batch tip before the push; a red gate there is fixed
+  forward by the lane that owns the file. A commit in the middle of a batch may
+  not pass alone, which is accepted on `dev`; anything moving to `main` gets a
+  full `pnpm verify` over its exact tree. CI runs every gate on the push
+  regardless.
+- **Use the full team wherever it helps** (2026-12-21). A ticket gets every lane
+  whose rules it needs, not only the one that builds it: the `e2e` lane for a
+  spec that pins the change, `sdk` for a file under `sdk/`, `review` before
+  server code that writes player data, `verify` for the integrated gates. Doing
+  a lane's work in the lead's own context, or leaving it undone because one lane
+  is already live, is the miss this rule names. It widens a ticket's team, not
+  the number of tickets in flight.
 - **The team stays in the foreground.** The owner watches the lanes work, so
   every lane is a teammate in its own pane, spawned with no `isolation`. A
   background worktree lane is the exception, taken only for the two cases under
@@ -150,7 +167,8 @@ report opens with `uncommitted:` and its paths rather than a sha. Then:
 - the lead's address: "report by `SendMessage` to `team-lead`". `Rex` is the
   persona, not an address, and does not resolve; on 2026-10-24 every lane
   briefed to report to `Rex` had its first send bounce and had to retry;
-- any e2e spec a lane names in its report goes to the `verify` lane;
+- any e2e spec a lane names in its report goes to the `e2e` lane, or into the
+  batch's full run;
 - for a lane writing a FiveM export: read `GetInvokingResource()` into a const
   on the first synchronous line, since after an `await` it is null and no stub
   shows it;
@@ -185,14 +203,15 @@ message reads as something to answer instead of something to execute.
 
 ## Integrate
 
-- **One `verify` lane runs Playwright for the whole wave.** Two runners collide
-  on port 4173 and `web/dist`; lanes send it spec files.
+- **One Playwright run at a time.** Two runners collide on port 4173 and
+  `web/dist`. The `e2e` lane runs a ticket's own specs; the batch's `verify`
+  lane runs the whole suite; never both at once, so the lead sequences them.
 - With lanes that build on each other, `git cherry-pick -n` in order, then prove
   each file equals its lane tip with `git diff --quiet <tip> -- <file>`.
-- **Run a full `pnpm verify` over the exact tree a ticket lands in before
-  committing it.** `pre-push` runs `check:fast`, which does not lint, and
-  committing on lane gates alone turned CI red twice. With several lanes in one
-  checkout, run it when no lane is mid-edit and commit per ticket by path.
+- **Run a full `pnpm verify` over the exact tree a batch is pushed from.**
+  `pre-push` runs `check:fast`, which does not lint, and pushing on lane gates
+  alone turned CI red twice. Commit each ticket by path on its own §9 gate, then
+  verify the batch tip in a landing worktree (below) before the push.
 - A background gate writes its rc to a file and you read the file; the task
   notice reports the wrapper's exit, not the gate's. After a partial failure
   rerun only the gate that failed.
