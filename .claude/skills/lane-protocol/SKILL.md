@@ -136,3 +136,8 @@ it to your idle notification: the harness truncates that summary, and a review's
 findings were cut off mid-list on 2026-10-07 and had to be asked for a second
 time. A follow-up delta goes the same way. If the report will not fit in one
 message, it is too long, not too big to send.
+
+**Then end your turn with one line**, such as `Reported to team-lead.` The idle
+notification carries your final answer to the lead and the owner a second time,
+and on 2026-12-20 nearly every report arrived twice, the copy as long as the
+original. Do not restate the report there.

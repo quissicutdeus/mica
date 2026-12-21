@@ -211,6 +211,11 @@ message reads as something to answer instead of something to execute.
 - **One Playwright run at a time.** Two runners collide on port 4173 and
   `web/dist`. The `e2e` lane runs a ticket's own specs; the batch's `verify`
   lane runs the whole suite; never both at once, so the lead sequences them.
+- **The owner's `pnpm dev` holds the add-ons build lock**, so no Playwright run
+  can build while it is up. When the lead has started it for the owner, the lead
+  stops it (by its task id) before any Playwright run, tells the owner the dev
+  URL is down, and restarts it the moment the run is done. A lane never stops
+  it; it asks the lead.
 - With lanes that build on each other, `git cherry-pick -n` in order, then prove
   each file equals its lane tip with `git diff --quiet <tip> -- <file>`.
 - **Run a full `pnpm verify` over the exact tree a batch is pushed from.**
@@ -289,9 +294,12 @@ message reads as something to answer instead of something to execute.
   The brief says it, and so does a message when a wave starts.
 - **`pre-push` judges the uncommitted tree, not what is pushed.** `check:fast`
   selects suites from the working diff, so a lane's half-finished file (a
-  migration with no CHANGELOG entry yet) refuses a push of verified commits.
-  Push once that work is in, rather than routing the push elsewhere; a push from
-  the worktree by refspec was refused by the bash guard as a force-push.
+  migration with no CHANGELOG entry yet) refuses a push of verified commits. So
+  push from the landing worktree, where the tree is the verified one and clean:
+  `git push origin HEAD:refs/heads/dev`, in a Bash call of its own, leaving the
+  `To` line in the output. The bash guard once refused this as a force-push;
+  since 2026-12-20 it is a plain fast-forward and goes through, and it was the
+  route for five pushes that day.
 - **`scripts/deploy/` runs on hoth as the fivem account.** The deploy and the
   smoke scripts install themselves from the checkout on a deploy, so a change
   there is live on the box after the next dev deploy, with no review on the way.
