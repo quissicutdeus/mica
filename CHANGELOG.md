@@ -1624,6 +1624,20 @@ export instead, which authenticates its caller.
 
 ### Fixed
 
+**Taking a phone away ends its call (MICA-477).** Confiscating a phone, by the
+`SetPhoneEnabled` export or by the item leaving the player's inventory, used to
+leave a ringing or connected call up, voice and all. It now hangs the call up
+exactly as the end button does: both players are told, both leave the voice
+channel, and both call-log rows are written. A dial made at the moment the phone
+is taken is refused. The client-side `SetPhoneEnabled` export hangs up a
+connected call too. Nothing to do on the server.
+
+**On standalone, a deleted character's number comes back to them (MICA-443).**
+When a standalone player deleted their character, their number stayed attached
+to the erased phone, so texts to it went nowhere and their new character was
+issued a different number. The number now comes off the erased phone, and the
+same player's next phone picks it up again. Nothing to do on the server.
+
 **Frosted-glass blur renders again (MICA-510).** The built stylesheet kept only
 `-webkit-backdrop-filter` for every blur utility, which Chromium ignores, so the
 notification shade, the scrims and every glass surface showed no blur in game.

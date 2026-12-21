@@ -147,6 +147,15 @@ const syncing = new Map<number, SyncRun>();
 
 const reported = new Set<string>();
 
+/**
+ * A deleted standalone character's detach still to land (MICA-443 review), keyed by citizenid.
+ * Set at once by the character-deleted hook, before the purge settles, and awaited by
+ * `numberForPhone` before it reads anything: `Devices.ts` releases the new phone as soon as the
+ * purge settles, and a sync that read the legacy row before the detach committed issued a fresh
+ * number, leaving the old one a legacy row nothing would attach. Settles, never rejects.
+ */
+const detaching = new Map<string, Promise<void>>();
+
 const reportOnce = (key: string, message: string): void => {
   if (reported.has(key)) return;
   reported.add(key);
@@ -157,12 +166,38 @@ const reportOnce = (key: string, message: string): void => {
  * A deleted character's numbers in this process's caches go with them (MICA-440); the rows stay,
  * so the number is never issued again. Their phone is erased, so no sync reaches `onPhone`'s
  * entry for it again either, and it is dropped rather than kept until a restart.
+ *
+ * **On standalone the number also comes off the erased phone** (MICA-443), once the purge has
+ * settled. There the citizenid is the player's license, so the "deleted" character is the same
+ * player whenever they come back. Left on the erased phone, a text to their number landed on a
+ * phone nothing lists any more, while `findOfflineByPhone` still named them and toasted them for
+ * it. As a legacy row (`device_id` NULL), it is attached to their new phone on its first sync
+ * (MICA-439), so they keep the number, and until then a text to it reaches the phone their
+ * license resolves to (`phoneForNumber` in `Conversations.ts`). qb and qbx never hand a deleted
+ * citizenid out again, and ESX keeps no rows here, so both are left as MICA-440 left them.
  */
-onCharacterDeleted('phonenumbers', (citizenid) => {
+onCharacterDeleted('phonenumbers', (citizenid, purged) => {
   forgetNumbersOf(citizenid);
   for (const [deviceId, entry] of onPhone) {
     if (entry.citizenid === citizenid) onPhone.delete(deviceId);
   }
+  if (detectFramework() !== 'standalone') return;
+  const detached: Promise<void> = purged
+    .then(() => repo.detachFromErasedPhone(citizenid))
+    .then(
+      () => undefined,
+      (error: unknown) => {
+        console.error(
+          `[mica] could not take ${who(citizenid)}'s number off their erased phone, so texts ` +
+            'to it still land there and their next phone is issued a new number (MICA-443).',
+          traceOf(error)
+        );
+      }
+    );
+  detaching.set(citizenid, detached);
+  void detached.then(() => {
+    if (detaching.get(citizenid) === detached) detaching.delete(citizenid);
+  });
 });
 
 /** Test seam: module state that would otherwise leak between cases. */
@@ -170,6 +205,7 @@ export const __resetPhoneNumberState = (): void => {
   onPhone.clear();
   syncing.clear();
   reported.clear();
+  detaching.clear();
 };
 
 /**
@@ -398,6 +434,8 @@ const numberForPhone = async (
 ): Promise<string | null> => {
   const known = onPhone.get(phone.deviceId);
   if (known && known.citizenid === citizenid) return known.number;
+  // A deleted standalone character's number lands as their legacy row first (MICA-443).
+  await detaching.get(citizenid);
 
   let resolved: string | null;
   // Cached only once the number is on the phone, so a legacy row an attach could not move yet

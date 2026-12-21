@@ -7,22 +7,24 @@ import { SchemaRepository } from '../lib/defineService';
 import type { PhoneNumberRow } from '../lib/phoneNumbers';
 
 /**
- * The two writes a phone number needs that no ownership predicate can express (MICA-284).
+ * The writes a phone number needs that no ownership predicate can express (MICA-284).
  *
  * `Repository.update` scopes every write by the citizenid in the `WHERE`, and that is the
- * right shape for a player editing their own row. Neither write below is only that: both move a
- * row's *device*. Attaching a legacy number puts it on its owner's phone; detaching a row that
- * names somebody else takes it off a phone that is not theirs.
+ * right shape for a player editing their own row. None of the writes below is only that: each
+ * moves a row's *device*. Attaching a legacy number puts it on its owner's phone; detaching a row
+ * that names somebody else takes it off a phone that is not theirs; and a deleted standalone
+ * character's number comes off the phone the purge erased (MICA-443).
  *
- * So both are **named methods on the repository**, which is what §2.9 asks of a privileged
- * write, rather than a service-level bypass. Neither is reachable from a client: the service
- * declares `write: 'server'`, so no net event exists for this table at all, and the only
- * caller is `syncNumber`, which takes the phone id from the citizen's own `mica_devices` row
- * and the citizenid from the framework connection — never from a payload.
+ * So each is a **named method on the repository**, which is what §2.9 asks of a privileged
+ * write, rather than a service-level bypass. None is reachable from a client: the service
+ * declares `write: 'server'`, so no net event exists for this table at all. The callers are
+ * `syncNumber`, which takes the phone id from the citizen's own `mica_devices` row and the
+ * citizenid from the framework connection, and the character-deleted hook, which a server
+ * resource fires with `on`, never `onNet` — never from a payload.
  * `reachability.test.ts` keeps the first half of that honest and `phoneNumbers.test.ts` the
  * second.
  *
- * **Neither writes a version** (MICA-438 review). A version keeps content somebody chose to
+ * **None writes a version** (MICA-438 review). A version keeps content somebody chose to
  * replace (MICA-430); a row gaining or losing its phone replaces no content, and the number on
  * it stays as it was. Plain updates, each scoped by every column that has to be true for it to
  * be the write intended, so a row that moved meanwhile is left alone and the caller reads it
@@ -63,6 +65,25 @@ export class PhoneNumberRepository extends SchemaRepository<PhoneNumberRow> {
       `UPDATE \`${this.tableName}\` SET \`device_id\` = NULL ` +
         'WHERE `id` = ? AND `device_id` = ? AND `citizenid` <> ?',
       [rowId, deviceId, owner]
+    );
+  }
+
+  /**
+   * Take a deleted character's number off their erased phone, as their legacy number (MICA-443).
+   *
+   * Scoped by the citizen, and to a row whose phone has **no live `mica_devices` row**: the
+   * phone the character-deleted purge erased. A phone that is still live — the purge failed on
+   * the phone table, or a returning player's new phone already took a number — keeps its row.
+   * Unversioned, as `attachToPhone` and `detachForeign` are, so it works whether or not
+   * `micaschema apply` has caught up with MICA-430.
+   */
+  async detachFromErasedPhone(citizenid: string): Promise<boolean> {
+    return await Database.update(
+      `UPDATE \`${this.tableName}\` SET \`device_id\` = NULL ` +
+        'WHERE `citizenid` = ? AND `device_id` IS NOT NULL AND NOT EXISTS (' +
+        `SELECT 1 FROM \`mica_devices\` d WHERE d.\`device_id\` = \`${this.tableName}\`.\`device_id\` ` +
+        "AND d.`status` = 'active')",
+      [citizenid]
     );
   }
 }

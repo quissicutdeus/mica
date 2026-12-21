@@ -1126,8 +1126,9 @@ describe('a deleted character (MICA-440)', () => {
   };
 
   it('forgets their number, and the next character under the id gets a new phone and number', async () => {
+    // qb, where the number stays on the erased phone: standalone's return is MICA-443's, below.
     dbMock.single.mockResolvedValue(row('5561234'));
-    await expect(issue()).resolves.toBe('5561234');
+    await expect(issue('qb')).resolves.toBe('5561234');
     expect(numberFor(CITIZEN)).toBe('5561234');
     expect(citizenIdForNumber('5561234')).toBe(CITIZEN);
 
@@ -1141,7 +1142,8 @@ describe('a deleted character (MICA-440)', () => {
     dbMock.single.mockResolvedValue(null);
     dbMock.insert.mockClear();
     dbMock.update.mockClear();
-    const fresh = await issue();
+    player.rawPlayer.PlayerData.charinfo.phone = '';
+    const fresh = await issue('qb');
 
     expect(fresh).toMatch(/^\d{7}$/);
     expect(fresh).not.toBe('5561234');
@@ -1172,5 +1174,152 @@ describe('a deleted character (MICA-440)', () => {
     expect(numberFor(OTHER)).toBe('5564321');
     expect(citizenIdForNumber('5564321')).toBe(OTHER);
     expect(numberFor(CITIZEN)).toBeNull();
+  });
+
+  /**
+   * MICA-443: on standalone the citizenid is the license, so the deleted character is the same
+   * player whenever they return. Their number comes off the erased phone as a legacy row once
+   * the purge settles, and their new phone takes it back on its first sync.
+   */
+  describe('on standalone, where the same license comes back (MICA-443)', () => {
+    const detaches = () => updates().filter(({ sql }) => sql.includes('SET `device_id` = NULL'));
+    const forgetAndSettle = async (citizenid: string, purged = Promise.resolve()) => {
+      for (const { forget } of deletedForgetters) forget(citizenid, purged);
+      await purged.catch(() => undefined);
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+
+    it("takes the number off the erased phone, scoped to that citizen's rows on a phone no longer live", async () => {
+      framework.kind = 'standalone';
+      await forgetAndSettle(CITIZEN);
+
+      expect(detaches()).toHaveLength(1);
+      expect(detaches()[0].sql.replace(/\s+/g, ' ')).toBe(
+        `UPDATE \`${PHONE_NUMBERS_TABLE}\` SET \`device_id\` = NULL ` +
+          'WHERE `citizenid` = ? AND `device_id` IS NOT NULL AND NOT EXISTS (' +
+          'SELECT 1 FROM `mica_devices` d WHERE d.`device_id` = ' +
+          `\`${PHONE_NUMBERS_TABLE}\`.\`device_id\` AND d.\`status\` = 'active')`
+      );
+      expect(detaches()[0].params).toEqual([CITIZEN]);
+    });
+
+    it('waits for the purge: nothing is detached while it runs', async () => {
+      framework.kind = 'standalone';
+      let finish!: () => void;
+      const purged = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      for (const { forget } of deletedForgetters) forget(CITIZEN, purged);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(detaches()).toEqual([]);
+
+      // The chain the hook started, and only that one: no second `forget` here.
+      finish();
+      await purged;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(detaches()).toHaveLength(1);
+    });
+
+    it('detaches nothing on qb, where a deleted citizenid never comes back (the twin)', async () => {
+      framework.kind = 'qb';
+      await forgetAndSettle(CITIZEN);
+
+      expect(detaches()).toEqual([]);
+    });
+
+    it('says so, and still forgets the caches, when the detach fails', async () => {
+      framework.kind = 'standalone';
+      rememberNumber(CITIZEN, '5561234');
+      dbMock.update.mockRejectedValueOnce(new Error('Lock wait timeout exceeded'));
+
+      await forgetAndSettle(CITIZEN);
+
+      expect(numberFor(CITIZEN)).toBeNull();
+      expect(
+        vi.mocked(console.error).mock.calls.some(([line]) => String(line).includes('MICA-443'))
+      ).toBe(true);
+    });
+
+    it('a sync that lands between the purge and the detach waits for the detach, and keeps the number', async () => {
+      // Review of MICA-443: `Devices.ts` lets the new phone through once the purge settles,
+      // which is before the detach commits. Read then, the number was still on the erased phone,
+      // so no legacy row was found and a fresh number was issued.
+      type Stored = { id: number; citizenid: string; number: string; device_id: string | null };
+      const table: Stored[] = [
+        { id: 7, citizenid: CITIZEN, number: '5561234', device_id: OLD_PHONE }
+      ];
+      dbMock.single.mockImplementation(async (sql: string, params: unknown[] = []) => {
+        const flat = String(sql).replace(/\s+/g, ' ');
+        const found = flat.includes('`device_id` IS NULL')
+          ? table.find((r) => r.citizenid === params[0] && r.device_id === null)
+          : flat.includes('WHERE `device_id` = ?')
+            ? table.find((r) => r.device_id === params[0])
+            : undefined;
+        return found ? { ...found, status: 'active' } : null;
+      });
+      dbMock.query.mockResolvedValue([]);
+      player.rawPlayer.PlayerData.charinfo.phone = '';
+      let commit!: () => void;
+      dbMock.update.mockImplementation(async (sql: string) => {
+        if (!String(sql).includes('SET `device_id` = NULL')) return true;
+        await new Promise<void>((resolve) => {
+          commit = resolve;
+        });
+        table[0].device_id = null;
+        return true;
+      });
+
+      framework.kind = 'standalone';
+      for (const { forget } of deletedForgetters) forget(CITIZEN, Promise.resolve());
+      const synced = syncNumber(5);
+      await new Promise((resolve) => setImmediate(resolve));
+      // The purge has settled and the detach is in flight: the sync has issued nothing.
+      expect(detaches()).toHaveLength(1);
+      expect(
+        dbMock.insert.mock.calls.filter(([sql]) => String(sql).includes(PHONE_NUMBERS_TABLE))
+      ).toEqual([]);
+
+      commit();
+      await expect(synced).resolves.toBe('5561234');
+      expect(
+        dbMock.insert.mock.calls.filter(([sql]) => String(sql).includes(PHONE_NUMBERS_TABLE))
+      ).toEqual([]);
+      expect(updates().find(({ sql }) => sql.includes('SET `device_id` = ?'))?.params).toEqual(
+        expect.arrayContaining([7, CITIZEN])
+      );
+    });
+
+    it('the returning license keeps the number: their new phone attaches it on its first sync', async () => {
+      // After the detach the number is a legacy row of theirs; the purge left no live phone.
+      type Stored = { id: number; citizenid: string; number: string; device_id: string | null };
+      const table: Stored[] = [{ id: 7, citizenid: CITIZEN, number: '5561234', device_id: null }];
+      dbMock.single.mockImplementation(async (sql: string, params: unknown[] = []) => {
+        const flat = String(sql).replace(/\s+/g, ' ');
+        const found = flat.includes('`device_id` IS NULL')
+          ? table.find((r) => r.citizenid === params[0] && r.device_id === null)
+          : flat.includes('WHERE `device_id` = ?')
+            ? table.find((r) => r.device_id === params[0])
+            : undefined;
+        return found ? { ...found, status: 'active' } : null;
+      });
+      dbMock.query.mockResolvedValue([]);
+      player.rawPlayer.PlayerData.charinfo.phone = '';
+
+      await expect(issue('standalone')).resolves.toBe('5561234');
+
+      const newPhone = dbMock.insert.mock.calls
+        .filter(([sql]) => String(sql).includes('`mica_devices`'))
+        .flatMap(([, values]) => values as unknown[])
+        .find((v) => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v));
+      expect(newPhone).toBeDefined();
+      expect(newPhone).not.toBe(OLD_PHONE);
+      const attach = updates().find(({ sql }) => sql.includes('SET `device_id` = ?'));
+      expect(attach?.params).toEqual([newPhone, 7, CITIZEN]);
+      // No fresh number was issued in its place.
+      expect(
+        dbMock.insert.mock.calls.filter(([sql]) => String(sql).includes(PHONE_NUMBERS_TABLE))
+      ).toEqual([]);
+      expect(numberFor(CITIZEN)).toBe('5561234');
+    });
   });
 });

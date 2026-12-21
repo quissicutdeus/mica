@@ -123,6 +123,12 @@ const PURGE_MODERATED_CHECKS = 10;
 const RECREATE_CHECKS = 8;
 const RECREATE_NUMBER_CHECKS = 1;
 /**
+ * MICA-443: on standalone, where the citizenid is the license, a deleted character's number comes
+ * off the erased phone and onto the same license's next phone, sparing a phone still live. Eight
+ * checks and the import, counted as RECREATE_CHECKS counts it.
+ */
+const STANDALONE_RECREATE_CHECKS = 9;
+/**
  * MICA-430: an edit keeps what it replaced, on each shape — one version and only when the edit
  * applies (another owner, a takedown, and a takedown that lands while the edit waits on the row
  * all write neither), opened from its snapshot, and carried through a key rotation. And the
@@ -140,6 +146,7 @@ const MINIMUM_CHECKS =
   PURGE_MODERATED_CHECKS * 2 +
   RECREATE_CHECKS * 2 +
   RECREATE_NUMBER_CHECKS +
+  STANDALONE_RECREATE_CHECKS +
   BOOTSTRAP_CHECKS * 2 +
   CRYPT_CHECKS * 2 +
   CRYPT_SEED_CHECKS +
@@ -395,7 +402,12 @@ const loadPrivacyModule = async () => {
     // same identifier once the hook has run, through the same services the hook forgets in.
     `export { identityPhone, __resetDeviceState } from '${root}/server/services/Devices.ts';`,
     `export { syncNumber, __resetPhoneNumberState } from '${root}/server/services/PhoneNumbers.ts';`,
-    `export { __resetAssignedNumbers } from '${root}/server/lib/phoneNumbers.ts';`,
+    `export { __resetAssignedNumbers, readPhoneIdByNumber } from '${root}/server/lib/phoneNumbers.ts';`,
+    // MICA-443: the standalone verdict, and the two halves of the phone a text to a number reaches
+    // (`phoneForNumber` in `Conversations.ts`): the number's own phone, else its citizen's.
+    `export { detectFramework } from '${root}/server/lib/FrameworkBridge.ts';`,
+    `export { resolveByPhone } from '${root}/server/lib/PlayerDirectory.ts';`,
+    `export { phoneForCitizen } from '${root}/server/services/Devices.ts';`,
     `export { currentCharge, sendLoadedBatteryToClient, __resetBatteryState } from '${root}/server/services/Battery.ts';`,
     `export { lockscreen } from '${root}/server/services/Lockscreen.ts';`,
     `export { CHARACTER_EXCEPT } from '${root}/server/lib/shell.ts';`,
@@ -3145,6 +3157,193 @@ const runCharacterRecreatedVariant = async ({
 };
 
 /**
+ * MICA-443, on standalone: the citizenid is the player's license, so a "deleted" character is the
+ * same player whenever they come back. The hook erases the phone (MICA-440) and, once the purge
+ * has settled, takes the number off it (`detachFromErasedPhone`): a legacy row the same license's
+ * next phone attaches on its first sync, so they keep the number and no new one is issued, and
+ * until then a text to it reaches the phone the license resolves to.
+ *
+ * The detach is held to its two scopes on the engine: a phone still live is spared — a purge that
+ * could not erase it, forced here by a trigger that refuses the erase, as a real failure would —
+ * and another player's row is never touched. Every phone and number is the shipped services'
+ * own answer; nothing is planted.
+ */
+const runStandaloneRecreatedVariant = async ({ connection, privacy, hooks }) => {
+  const label = 'a character recreated under its license on standalone';
+  const A = `license:${'a4'.repeat(20)}`;
+  const B = `license:${'b4'.repeat(20)}`;
+  const SRC_A = 9201;
+  const SRC_B = 9202;
+  const licenseOf = { [SRC_A]: A, [SRC_B]: B };
+
+  await seedFrameworkAndMica({
+    connection,
+    schemaFile: 'mica.esx.sql',
+    hasPlayers: false,
+    suffix: 'standalone_recreated'
+  });
+  const q = async (sql, params = []) => (await connection.query(sql, params))[0];
+  const numberRows = async (citizenid) =>
+    (
+      await q(
+        'SELECT number, device_id, status FROM mica_phone_numbers WHERE citizenid = ? ORDER BY id',
+        [citizenid]
+      )
+    ).map((r) => [r.number, r.device_id, r.status]);
+  const setUp = async (deviceId) => {
+    const by = Date.now() + 10_000;
+    for (;;) {
+      const [row] = await q('SELECT setup_pending FROM mica_devices WHERE device_id = ?', [
+        deviceId
+      ]);
+      if (row && Number(row.setup_pending) === 0) return;
+      if (Date.now() > by) throw new Error(`${label}: phone ${deviceId} never finished set-up`);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+  /** The detach lands after the purge's own line, so it is waited for, and fails loudly. */
+  const until = async (read, want) => {
+    const by = Date.now() + 10_000;
+    for (;;) {
+      const got = await read();
+      if (JSON.stringify(got) === JSON.stringify(want)) return got;
+      if (Date.now() > by) return got;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+  const deleteA = () =>
+    fireAndWait(
+      () => hooks.get('mica:server:shell:characterDeleted').forEach((fn) => fn(A)),
+      /\[mica\] erased \d+ row\(s\) for deleted character/
+    );
+  const reset = () => {
+    privacy.__resetDeviceState();
+    privacy.__resetPhoneNumberState();
+    privacy.__resetAssignedNumbers();
+    privacy.__resetCreateVerdictForTests();
+  };
+
+  const saved = Object.fromEntries(
+    ['GetConvar', 'GetPlayerIdentifierByType', 'GetPlayerName', 'GetPlayers'].map((name) => [
+      name,
+      globalThis[name]
+    ])
+  );
+  globalThis.GetConvar = (name, fallback) =>
+    name === 'mica_standalone' ? 'true' : saved.GetConvar(name, fallback);
+  globalThis.GetPlayerIdentifierByType = (src, type) =>
+    type === 'license' ? (licenseOf[Number(src)] ?? null) : null;
+  globalThis.GetPlayerName = (src) => (Number(src) === SRC_A ? 'Alice Test' : 'Bob Test');
+  globalThis.GetPlayers = () => [String(SRC_A), String(SRC_B)];
+  // No framework answers, and the convar asks for standalone; drops the remembered verdict.
+  privacy.__setResourceLookup(() => undefined);
+  const HOLD = 'kix443_hold_phone';
+
+  try {
+    reset();
+    check(
+      `${label}: the server reads itself as standalone`,
+      privacy.detectFramework(),
+      'standalone'
+    );
+
+    step(`${label} — B, who lives on, and A each get a phone and a number`);
+    const phoneB = await privacy.identityPhone(B);
+    await setUp(phoneB);
+    const numberB = await privacy.syncNumber(SRC_B);
+    const oldPhone = await privacy.identityPhone(A);
+    await setUp(oldPhone);
+    const oldNumber = await privacy.syncNumber(SRC_A);
+    check(
+      `${label}: each on their own phone`,
+      [
+        /^\d{7}$/.test(String(oldNumber)),
+        oldNumber !== numberB,
+        await numberRows(A),
+        await numberRows(B)
+      ],
+      [true, true, [[oldNumber, oldPhone, 'active']], [[numberB, phoneB, 'active']]]
+    );
+
+    step(`${label} — the hook runs, but the purge cannot erase A's phone`);
+    await q(
+      // A trigger body takes no placeholder; the id is the server's own 32 hex digits.
+      `CREATE TRIGGER ${HOLD} BEFORE UPDATE ON mica_devices FOR EACH ROW ` +
+        `IF NEW.status <> OLD.status AND OLD.device_id = '${oldPhone}' THEN ` +
+        "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'held by the harness'; END IF"
+    );
+    const { error } = console;
+    console.error = () => {};
+    try {
+      await deleteA();
+    } finally {
+      console.error = error;
+      await q(`DROP TRIGGER IF EXISTS ${HOLD}`);
+    }
+    // Long enough for a detach chained on the purge to have committed, were it going to.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    check(
+      `${label}: with A's phone still live, its number stays on it, and B's is untouched`,
+      [
+        (await q('SELECT status FROM mica_devices WHERE device_id = ?', [oldPhone]))[0]?.status,
+        await numberRows(A),
+        await numberRows(B)
+      ],
+      ['active', [[oldNumber, oldPhone, 'active']], [[numberB, phoneB, 'active']]]
+    );
+
+    step(`${label} — the hook runs again, and this time the phone is erased`);
+    const lines = await deleteA();
+    check(
+      `${label}: the phone is erased and the number comes off it, live, and kept for A`,
+      [
+        lines.filter((line) => /failed/.test(line)),
+        (await q('SELECT status FROM mica_devices WHERE device_id = ?', [oldPhone]))[0]?.status,
+        await until(() => numberRows(A), [[oldNumber, null, 'active']])
+      ],
+      [[], 'erased', [[oldNumber, null, 'active']]]
+    );
+    check(`${label}: B's row is untouched`, await numberRows(B), [[numberB, phoneB, 'active']]);
+
+    step(`${label} — A comes back with the same license, in the same process`);
+    const newPhone = await privacy.identityPhone(A);
+    await setUp(newPhone);
+    const target = await privacy.resolveByPhone(oldNumber);
+    check(
+      `${label}: before the new phone syncs, a text to the old number reaches A's new phone`,
+      [
+        newPhone !== oldPhone,
+        target?.citizenid,
+        await privacy.readPhoneIdByNumber(oldNumber),
+        await privacy.phoneForCitizen(A)
+      ],
+      [true, A, null, newPhone]
+    );
+    const total = Number((await q('SELECT COUNT(*) AS n FROM mica_phone_numbers'))[0].n);
+    const synced = await privacy.syncNumber(SRC_A);
+    check(
+      `${label}: its first sync attaches the old number to the new phone, issuing none`,
+      [
+        synced,
+        await numberRows(A),
+        Number((await q('SELECT COUNT(*) AS n FROM mica_phone_numbers'))[0].n) - total
+      ],
+      [oldNumber, [[oldNumber, newPhone, 'active']], 0]
+    );
+    check(
+      `${label}: and a text to it now reaches the new phone by the number itself`,
+      await privacy.readPhoneIdByNumber(oldNumber),
+      newPhone
+    );
+  } finally {
+    await q(`DROP TRIGGER IF EXISTS ${HOLD}`);
+    for (const [name, value] of Object.entries(saved)) globalThis[name] = value;
+    reset();
+    privacy.__setResourceLookup();
+  }
+};
+
+/**
  * MICA-300: with the foreign keys onto `players` gone, nothing in `mica.sql`'s tables fails on
  * a server without qb any more, so its first statement reads `players` instead. On an ESX
  * database it must stop there, before creating a single table at qb's width.
@@ -4953,6 +5152,8 @@ const main = async () => {
         hooks: capture.hooks
       });
     }
+    // MICA-443: and on standalone, where the license comes back and keeps its number.
+    await runStandaloneRecreatedVariant({ connection, privacy, hooks: capture.hooks });
 
     // MICA-306: the schema a fresh install creates for itself, against the engine, one statement
     // at a time, on both shapes — and what it leaves alone.
