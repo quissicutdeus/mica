@@ -194,3 +194,18 @@ func TestFaviconIcoServesTheSVGAtTheRootOnly(t *testing.T) {
 		t.Errorf("/addons/favicon.ico status = %d, want 404", rec.Code)
 	}
 }
+
+// A scratch image has no /etc/mime.types, so every image type the landing page's
+// <picture> names must come from mimeByExt. An unmapped one is served as
+// application/octet-stream, which a browser refuses to decode under nosniff.
+func TestImageContentTypes(t *testing.T) {
+	for p, want := range map[string]string{
+		"/screenshot-phone-262.avif": "image/avif",
+		"/screenshot-phone-262.webp": "image/webp",
+		"/screenshot-phone-262.png":  "image/png",
+	} {
+		if got := contentType(p); got != want {
+			t.Errorf("contentType(%q) = %q, want %q", p, got, want)
+		}
+	}
+}

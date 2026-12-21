@@ -12,6 +12,9 @@
   then copy them here), not hotlinks, so this page has no dependency on
   anything outside `docker/landing/`. mica.svg is a copy of web/public/mica.svg,
   the demo's own icon; keep the two in step by hand.
+  The -262/-524 (phone) and -870/-1740 (tablet) .avif/.webp/.png files are
+  resized and re-encoded from those two PNGs (avifenc -q 60 -s 4; magick
+  -quality 80); regenerate them whenever the PNGs change.
 
   This is a real page for real browsers (mica.gg visitors), not FiveM's CEF --
   the Chromium-103 floor in AGENTS.md §6 and the `cef-css` skill do not apply
@@ -80,21 +83,58 @@
         </div>
         <div class="gallery-track" tabindex="0" aria-label="Screenshots, scroll sideways for more">
           <figure class="slide" id="shot-phone" role="tabpanel" aria-labelledby="tab-phone">
-            <img
-              src="./screenshot-phone.png"
-              width="646"
-              height="1374"
-              alt="The micaOS phone home screen: a launcher grid of apps including Phone, Messages, Contacts, Camera, Media and Bank, framed as an in-game phone."
-            />
+            <picture>
+              <source
+                type="image/avif"
+                srcset="./screenshot-phone-262.avif 262w, ./screenshot-phone-524.avif 524w"
+                sizes="262px"
+              />
+              <source
+                type="image/webp"
+                srcset="./screenshot-phone-262.webp 262w, ./screenshot-phone-524.webp 524w"
+                sizes="262px"
+              />
+              <img
+                src="./screenshot-phone.png"
+                srcset="
+                  ./screenshot-phone-262.png 262w,
+                  ./screenshot-phone-524.png 524w,
+                  ./screenshot-phone.png     646w
+                "
+                sizes="262px"
+                width="646"
+                height="1374"
+                fetchpriority="high"
+                alt="The micaOS phone home screen: a launcher grid of apps including Phone, Messages, Contacts, Camera, Media and Bank, framed as an in-game phone."
+              />
+            </picture>
           </figure>
           <figure class="slide" id="shot-tablet" role="tabpanel" aria-labelledby="tab-tablet">
-            <img
-              src="./screenshot-tablet.png"
-              width="2112"
-              height="1320"
-              loading="lazy"
-              alt="The micaOS tablet showing Settings in two panes: a list of sections on the left and the Display section, with its theme preview and colour picker, on the right."
-            />
+            <picture>
+              <source
+                type="image/avif"
+                srcset="./screenshot-tablet-870.avif 870w, ./screenshot-tablet-1740.avif 1740w"
+                sizes="min(870px, calc(100vw - 2rem))"
+              />
+              <source
+                type="image/webp"
+                srcset="./screenshot-tablet-870.webp 870w, ./screenshot-tablet-1740.webp 1740w"
+                sizes="min(870px, calc(100vw - 2rem))"
+              />
+              <img
+                src="./screenshot-tablet.png"
+                srcset="
+                  ./screenshot-tablet-870.png   870w,
+                  ./screenshot-tablet-1740.png 1740w,
+                  ./screenshot-tablet.png      2112w
+                "
+                sizes="min(870px, calc(100vw - 2rem))"
+                width="2112"
+                height="1320"
+                loading="lazy"
+                alt="The micaOS tablet showing Settings in two panes: a list of sections on the left and the Display section, with its theme preview and colour picker, on the right."
+              />
+            </picture>
           </figure>
         </div>
       </section>
