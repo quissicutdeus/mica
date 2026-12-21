@@ -108,7 +108,8 @@ const FLOW_CHECKS = {
   instants: { standalone: 6, qb: 6 },
   instantsInbox: { standalone: 9, qb: 9 },
   characterSwitch: { standalone: 0, qb: 18 },
-  matrix: { standalone: 8, qb: 8 }
+  matrix: { standalone: 8, qb: 8 },
+  hodlrJump: { standalone: 16, qb: 21 }
 };
 const MINIMUM_CHECKS = Object.values(FLOW_CHECKS).reduce(
   (sum, perShape) => sum + perShape.standalone + perShape.qb,
@@ -3369,6 +3370,229 @@ const runInstantsInbox = async (shape, { A, B, D }) => {
   }
 };
 
+/* ------------------------------------------------------------------ hodlr jumps */
+
+/**
+ * MICA-148: the coin moved by something in the world. A jump is `floor(p(1 + j))` up or
+ * `ceil(p / (1 + j))` down, `j` a share of `min(mica_hodlr_jump_pct, mica_hodlr_spread_pct)`,
+ * reflected off the 50/5000 band, written to the price history as a tick is, and refused while
+ * the market is closed, switched off, or inside one cooldown every trigger shares.
+ *
+ * Every opening price is a history row the harness writes, and a restart reads it back the way a
+ * server reopens: a jump at 4990 cannot be reached by ticking. A restart also starts the jump
+ * cooldown afresh, which is why each case begins with one. Each refusal has its positive twin in
+ * the case before or after it. Read straight from MariaDB: the newest history row is the price a
+ * restart restores, so each jump is also proven to survive one.
+ *
+ * The sale trigger runs with the session on Europe/Berlin and the process on America/New_York:
+ * its 30-minute age is `UNIX_TIMESTAMP(created_at)` against `UNIX_TIMESTAMP()`, and a listing 29
+ * minutes old must not move the coin where one 31 minutes old does. Not driven here: the export
+ * from a Lua resource (the outcome as a Lua table) and its console line naming the invoker.
+ */
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const runHodlrJump = async (shape, { A }) => {
+  const { kind } = shape;
+  const call = (src, service, action, data) => {
+    shape.bundle().__resetRateLimits();
+    return shape.call(src, service, action, data);
+  };
+  const jump = async (direction, strength) =>
+    (
+      await (strength === undefined
+        ? shape.invoke('fake_dispatch', 'TriggerHodlrJump', direction)
+        : shape.invoke('fake_dispatch', 'TriggerHodlrJump', direction, strength))
+    ).result;
+  const reason = (outcome) => (outcome?.ok ? 'ok' : outcome?.reason);
+  const history = async () => {
+    const [{ n, newest }] = await shape.rows(
+      'SELECT COUNT(*) AS n, (SELECT `price` FROM `mica_hodlr_price_history` ORDER BY `id` DESC LIMIT 1) AS newest FROM `mica_hodlr_price_history`'
+    );
+    return { n: Number(n), newest: newest === null ? null : Number(newest) };
+  };
+  const quote = async () => {
+    const answer = await call(A, 'hodlr', 'price');
+    return answer?.ready ? answer.current : 'closed';
+  };
+  /** Restart, and wait for the market to answer: open at `want`, or closed. */
+  const restartUntil = async (want) => {
+    await shape.restart();
+    const by = Date.now() + 10_000;
+    for (;;) {
+      const now = await quote();
+      if (now === want || Date.now() > by) return now;
+      await sleep(50);
+    }
+  };
+  const reopenAt = async (price) => {
+    await shape.rows('INSERT INTO `mica_hodlr_price_history` (`price`) VALUES (?)', [price]);
+    const opened = await restartUntil(price);
+    if (opened !== price) throw new Error(`the market reopened at ${opened}, not ${price}`);
+  };
+
+  step(`${kind}: the market reopens at 1000, and another resource jumps the coin up`);
+  await reopenAt(1000);
+  const before = await history();
+  const up = await jump('up');
+  check(`${kind}: TriggerHodlrJump answers the price before and after`, up, {
+    ok: true,
+    value: { previous: 1000, price: 1020 }
+  });
+  check(
+    `${kind}: the jump is one new history row, and the price every reader is quoted`,
+    [(await history()).n - before.n, (await history()).newest, await quote()],
+    [1, 1020, 1020]
+  );
+  step(`${kind}: a second jump inside the cooldown, and a direction that is none`);
+  check(
+    `${kind}: the cooldown refuses it, and writes nothing`,
+    [reason(await jump('down')), (await history()).n - before.n],
+    ['rate_limited', 1]
+  );
+  check(
+    `${kind}: 'sideways' is refused as invalid`,
+    reason(await jump('sideways')),
+    'invalid_args'
+  );
+  check(`${kind}: and so is a strength above 1`, reason(await jump('up', 1.5)), 'invalid_args');
+  step(`${kind}: a restart restores the jumped price`);
+  check(`${kind}: the market reopens at 1020`, await restartUntil(1020), 1020);
+
+  step(`${kind}: at 4990 a full jump up reflects off the ceiling`);
+  await reopenAt(4990);
+  check(`${kind}: 4990 jumps to 4911, not past 5000`, (await jump('up', 1))?.value, {
+    previous: 4990,
+    price: 4911
+  });
+  check(`${kind}: and 4911 is the row a restart reads`, (await history()).newest, 4911);
+
+  step(`${kind}: at a 10% bound, 51 jumps down and reflects off the floor`);
+  shape.runtime.setConvar('mica_hodlr_spread_pct', '10');
+  shape.runtime.setConvar('mica_hodlr_jump_pct', '10');
+  try {
+    await reopenAt(51);
+    check(`${kind}: 51 jumps to 53, not below 50`, (await jump('down', 1))?.value, {
+      previous: 51,
+      price: 53
+    });
+    check(`${kind}: and 53 is the newest row`, (await history()).newest, 53);
+  } finally {
+    shape.runtime.setConvar('mica_hodlr_spread_pct', undefined);
+    shape.runtime.setConvar('mica_hodlr_jump_pct', undefined);
+  }
+
+  step(`${kind}: a spread of zero switches jumps off`);
+  shape.runtime.setConvar('mica_hodlr_spread_pct', '0');
+  try {
+    await reopenAt(1000);
+    const off = await history();
+    check(
+      `${kind}: the jump is refused as switched off, and writes nothing`,
+      [reason(await jump('up')), (await history()).n - off.n, await quote()],
+      ['app_disabled', 0, 1000]
+    );
+  } finally {
+    shape.runtime.setConvar('mica_hodlr_spread_pct', undefined);
+  }
+  check(`${kind}: with the spread back, the same jump is taken`, reason(await jump('up')), 'ok');
+
+  step(
+    `${kind}: marketplace sales, with the session on ${INBOX_ZONE} and the process on ${PROCESS_ZONE}`
+  );
+  const [{ tz: oxZone }] = await shape.oxSession('SELECT @@session.time_zone AS tz');
+  const processZone = process.env.TZ;
+  await shape.oxSession('SET time_zone = ?', [INBOX_ZONE]);
+  process.env.TZ = PROCESS_ZONE;
+  try {
+    await reopenAt(1000);
+    const list = async (title, price, minutesAgo) => {
+      const listing = await call(A, 'marketplace', 'create', {
+        title,
+        price,
+        description: 'MICA-148'
+      });
+      if (!(listing?.id > 0)) throw new Error(`no listing: ${JSON.stringify(listing)}`);
+      const [{ tz }] = await shape.rows('SELECT @@session.time_zone AS tz');
+      await shape.rows("SET time_zone = '+00:00'");
+      try {
+        await shape.rows(
+          'UPDATE `mica_marketplace` SET `created_at` = FROM_UNIXTIME(UNIX_TIMESTAMP() - ?) WHERE `id` = ?',
+          [minutesAgo * 60, listing.id]
+        );
+      } finally {
+        await shape.rows('SET time_zone = ?', [tz]);
+      }
+      return listing.id;
+    };
+    const sell = async (id) => {
+      const sold = await call(A, 'marketplace', 'markSold', { id });
+      // The listener is fire and forget: give its read and its row time to land.
+      await sleep(300);
+      await shape.settle();
+      return sold;
+    };
+    const young = await list('too new to count', 60_000, 29);
+    const cheap = await list('too cheap to count', 49_999, 31);
+    const counts = await list('old and dear enough', 60_000, 31);
+    const quiet0 = await history();
+    check(
+      `${kind}: a sale 29 minutes after listing, and one under 50000, are sold and move nothing`,
+      [await sell(young), await sell(cheap), (await history()).n - quiet0.n, await quote()],
+      [true, true, 0, 1000]
+    );
+    check(`${kind}: a sale 31 minutes after listing, at 60000, is sold`, await sell(counts), true);
+    const moved = await history();
+    const lands = moved.newest;
+    check(
+      `${kind}: and moves the coin by between half and all of the bound, one row`,
+      [
+        moved.n - quiet0.n,
+        (lands >= 1010 && lands <= 1020) || (lands >= 981 && lands <= 991),
+        await quote()
+      ],
+      [1, true, lands]
+    );
+    check(
+      `${kind}: the sale's jump shares the cooldown: the export is refused next`,
+      reason(await jump('up')),
+      'rate_limited'
+    );
+  } finally {
+    await shape.oxSession('SET time_zone = ?', [oxZone]);
+    if (processZone === undefined) delete process.env.TZ;
+    else process.env.TZ = processZone;
+  }
+
+  if (shape.qb) {
+    step(`${kind}: 1 holds a coin, and the price history is lost`);
+    // Cheap, so the coin is within what 1 has left in the bank after every flow before this.
+    await reopenAt(100);
+    check(`${kind}: 1 buys a coin`, reason(await call(A, 'hodlr', 'buy', { quantity: 1 })), 'ok');
+    const [{ copy }] = await shape.rows('SELECT COUNT(*) AS copy FROM `mica_hodlr_price_history`');
+    await shape.rows(
+      'CREATE TEMPORARY TABLE `kix148_history` SELECT * FROM `mica_hodlr_price_history`'
+    );
+    try {
+      await shape.rows('DELETE FROM `mica_hodlr_price_history`');
+      check(
+        `${kind}: with holdings and no history the market stays closed`,
+        await restartUntil('closed'),
+        'closed'
+      );
+      check(
+        `${kind}: and a jump does nothing: refused as not ready, no row written`,
+        [reason(await jump('up')), (await history()).n],
+        ['not_ready', 0]
+      );
+    } finally {
+      await shape.rows('INSERT INTO `mica_hodlr_price_history` SELECT * FROM `kix148_history`');
+      await shape.rows('DROP TEMPORARY TABLE `kix148_history`');
+    }
+    check(`${kind}: the history is put back whole`, (await history()).n, Number(copy));
+    check(`${kind}: and the market reopens from it`, await restartUntil(100), 100);
+  }
+};
+
 /* ------------------------------------------------------------------ inbox paging */
 
 /** Epoch seconds of a UTC `YYYY-MM-DDTHH:MM:SS`. */
@@ -3965,6 +4189,9 @@ const runShape = async (db, kind) => {
      * inside it as well, since a connect reloads its state.
      */
     await quiet(shape, () => flow(shape, 'matrix', () => runAccessMatrix(shape, { check, step })));
+    // Restarts the resource, so after everything that keeps state across one; held still, so no
+    // tick moves the coin between a jump and the row it is read back from.
+    await quiet(shape, () => flow(shape, 'hodlrJump', () => runHodlrJump(shape, live)));
     // Qb only: a standalone source is one license until it drops, so nothing there switches.
     // Last, because it restarts the resource.
     if (kind === 'qb') {
@@ -3986,7 +4213,11 @@ const EXPECTED_FAILURE_LINES = [
   // Standalone's source 3 connects with no identifiers on purpose ("three players connect, and
   // one nobody can name"), and `FrameworkBridge` refuses to name it at error level each time
   // a handler asks. The refusal is the behaviour under test; the access checks pin it.
-  'standalone returned a player for source 3 with no usable citizenid'
+  'standalone returned a player for source 3 with no usable citizenid',
+  // MICA-148's hodlrJump flow empties the price history while 1 holds a coin, on qb, to prove a
+  // jump does nothing with the market closed; the restore refusing to reopen at error level is
+  // the behaviour that case rests on, and the flow asserts the market stayed closed.
+  'hodlr has holdings but no price history; market stays closed'
 ];
 
 const main = async () => {
