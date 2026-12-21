@@ -3,7 +3,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 /**
  * The add-on build, out of tree.
@@ -426,10 +426,11 @@ interface SdkPermissionScan {
  * micaOS's own permission derivation, loaded out of the `@mica/sdk` you installed.
  *
  * The package is located through the one specifier it publishes, so this holds wherever your
- * package manager put it. Everything below that point is a plain file read of a package that
- * is consumed as source anyway — the same `.ts` files Vite is about to compile into your
- * bundle — and is loaded with `import()` of a `file://` URL because Node, which reads this
- * config, resolves a `.ts` file but not a bare deep specifier the SDK does not publish.
+ * package manager put it. Each file below that point is found by path, since the SDK publishes
+ * no specifier for it, and loaded through Vite's `runnerImport`, the same pipeline that is
+ * about to compile it into your bundle. Not through Node's own `import()`: Node refuses to
+ * strip types from a `.ts` file under `node_modules`, which is where an installed SDK lives,
+ * so that failed for every author while passing against micaOS's own tree (MICA-461).
  *
  * Every failure here throws. There is no path through this function that returns a scanner
  * which checks nothing.
@@ -451,7 +452,12 @@ async function loadPermissionScan(): Promise<SdkPermissionScan> {
           `manifest understate what your add-on does with nothing to notice.`
       );
     }
-    return (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+    const { module } = await runnerImport<Record<string, unknown>>(file, {
+      configFile: false,
+      logLevel: 'error',
+      root: here
+    });
+    return module;
   };
 
   const table = (await load('permissions.ts')).PERMISSION_OF as SdkPermissionScan['table'];
@@ -508,12 +514,11 @@ async function loadPermissionScan(): Promise<SdkPermissionScan> {
  * `permissions.ts` for the table and `lib/permissionScan.ts` for the derivation, which is the
  * very code micaOS's own build and test suite use.
  *
- * They are loaded **by path**, and by dynamic `import()` of a `file://` URL, because a Vite
- * config is read by Node rather than by Vite's own pipeline: every bare specifier in it is
- * handed to Node, and Node loads a `.ts` file but will not resolve an extensionless relative
- * specifier inside one. Both files are written with no relative import at all so that this
- * works, and micaOS's `sdk/lib/permissionScan.test.ts` starts a real Node and imports each of
- * them, so the day that stops being true it fails there rather than here.
+ * They are loaded **by path**, because the SDK publishes no specifier for either, and through
+ * Vite's `runnerImport` rather than Node's `import()`, because Node will not strip types from
+ * a `.ts` file under `node_modules` (MICA-461). micaOS's `sdk/packedTemplate.test.ts` builds
+ * this template against the SDK as `pnpm pack` publishes it, installed into a real
+ * `node_modules`, so the day either load stops working for an author it fails there.
  *
  * If micaOS ever moves either file, this build stops with the path it looked for. That is the
  * intended failure: a permission check that quietly does nothing is worse than none, because
