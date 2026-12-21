@@ -34,9 +34,8 @@ concurrency:
 # draws a warning on every job (MICA-458). Do not add one back: the field is GitHub's, and
 # GitHub no longer runs this repository. What a job's token can do is a fact about the
 # server and the repository's settings, so the `job-token` job below asks Forgejo and fails
-# if the token is an administrator's or can write to a different repository: it tries one
-# label on the public, empty `mica-token-probe` repository (which it first has to be able to
-# read, so a deleted probe repo fails rather than "refuses") and must be refused.
+# if the token is an administrator's. Writing to ANOTHER repository is NOT probed (unproven):
+# a probe repository was tried for it, and dropped at the owner's call.
 
 jobs:
   verify:

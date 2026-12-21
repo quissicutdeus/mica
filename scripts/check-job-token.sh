@@ -17,11 +17,11 @@
 # becomes an administrator's: a Forgejo upgrade or a settings change that widens it would
 # otherwise be silent, and every step of every job, third-party actions included, holds it.
 #
-# Read-only against this repository: the writes the workflows already perform are the
-# evidence that write works here. The one write it makes is to a different repository, on
-# purpose, and it expects to be refused.
+# Read-only: the writes the workflows already perform are the evidence that write works
+# here, so nothing is written. A write to a DIFFERENT repository is deliberately not probed
+# (unproven): a probe repository was tried and dropped at the owner's call.
 #
-# Four kinds of probe, each printed on its own line:
+# Three kinds of probe, each printed on its own line:
 #
 #   control   the repository itself must answer 200. Without it a dead token, a wrong
 #             server or a wrong repository would make every refusal below read as a pass.
@@ -29,19 +29,9 @@
 #             must be false. `push` is reported, and must be true (the workflows write).
 #   refused   endpoints that need repository administration: hooks, deploy keys, Actions
 #             secrets, collaborators. Each must answer 401, 403 or 404, never 200.
-#   cross     a write to another repository. `<owner>/mica-token-probe` is a public, empty
-#             repository that exists only for this: the token must be able to read it (its
-#             control, so a renamed or deleted probe repo fails loudly instead of "refusing"
-#             by not being there) and must be refused a `POST /labels`, which needs push
-#             rights on it. A label rather than an issue, because any signed-in user may open
-#             an issue on a public repository. Its issue tracker stays enabled, because with
-#             it off the labels endpoint answers 404 whatever the token's rights. If the
-#             write is accepted (201) the check fails, and deletes the label so the probe
-#             repository stays empty.
 #
 # Environment: TOKEN (required), GITHUB_SERVER_URL and GITHUB_REPOSITORY (set by the runner;
-# FORGEJO_URL and CHECK_JOB_TOKEN_REPO override them, for a run off the runner), and
-# CHECK_JOB_TOKEN_PROBE_REPO for the probe repository (default `<owner>/mica-token-probe`).
+# FORGEJO_URL and CHECK_JOB_TOKEN_REPO override them, for a run off the runner).
 
 server=${FORGEJO_URL:-${GITHUB_SERVER_URL:-}}
 repo=${CHECK_JOB_TOKEN_REPO:-${GITHUB_REPOSITORY:-}}
@@ -55,8 +45,6 @@ fi
 body=$(mktemp) || exit 2
 trap 'rm -f "$body"' EXIT INT TERM
 api="$server/api/v1/repos/$repo"
-probe_repo=${CHECK_JOB_TOKEN_PROBE_REPO:-${repo%%/*}/mica-token-probe}
-probe_api="$server/api/v1/repos/$probe_repo"
 failures=0
 
 fail() {
@@ -68,16 +56,6 @@ fail() {
 # failure is status 000, which no probe below accepts as an answer.
 status() {
     curl -sS -o "$body" -w '%{http_code}' -H "Authorization: token $TOKEN" "$api$1" 2>/dev/null || echo 000
-}
-
-# call <method> <url> [json]: any other request with the job token, status printed, body in $body.
-call() {
-    if [ $# -ge 3 ]; then
-        curl -sS -o "$body" -w '%{http_code}' -X "$1" -H "Authorization: token $TOKEN" \
-            -H 'Content-Type: application/json' --data "$3" "$2" 2>/dev/null || echo 000
-    else
-        curl -sS -o "$body" -w '%{http_code}' -X "$1" -H "Authorization: token $TOKEN" "$2" 2>/dev/null || echo 000
-    fi
 }
 
 code=$(status '')
@@ -111,35 +89,8 @@ for path in /hooks /keys /actions/secrets /collaborators; do
     esac
 done
 
-code=$(call GET "$probe_api")
-echo "cross    GET /repos/$probe_repo -> $code (control)"
-if [ "$code" != 200 ]; then
-    fail "the probe repository $probe_repo answered $code, not 200: it was renamed, deleted or made unreadable, so a refused write there would prove nothing. Recreate it (public, empty, issues enabled) or set CHECK_JOB_TOKEN_PROBE_REPO"
-else
-    code=$(call POST "$probe_api/labels" '{"name":"job-token-probe","color":"cccccc"}')
-    echo "cross    POST /repos/$probe_repo/labels -> $code"
-    case $code in
-        401 | 403 | 404) ;;
-        201)
-            fail "the job token CREATED a label in $probe_repo: it can write to a repository other than $repo"
-            id=$(grep -o '"id":[0-9]*' "$body" | head -n 1 | cut -d: -f2)
-            if [ -n "$id" ]; then
-                del=$(call DELETE "$probe_api/labels/$id")
-                echo "cross    DELETE /repos/$probe_repo/labels/$id -> $del (cleanup)"
-                case $del in
-                    200 | 204) ;;
-                    *) fail "could not delete the label (id $id) the probe made in $probe_repo; remove it by hand, the repository must stay empty" ;;
-                esac
-            else
-                fail "the probe's label has no readable id in the answer; look for a stray label in $probe_repo and remove it"
-            fi
-            ;;
-        *) fail "POST /labels in $probe_repo answered $code, which is neither a refusal nor an accepted write; nothing was proven" ;;
-    esac
-fi
-
 if [ "$failures" -gt 0 ]; then
     echo "check-job-token: $failures probe(s) failed. If the job token was widened on purpose, say so here and in the CI docs; otherwise narrow it in the repository's or the server's Actions settings." >&2
     exit 1
 fi
-echo "check-job-token: the job token writes $repo, administers nothing, and cannot write $probe_repo."
+echo "check-job-token: the job token writes $repo, administers nothing."
