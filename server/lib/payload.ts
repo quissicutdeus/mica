@@ -179,40 +179,74 @@ export function pageBounds<C = number>(
  * second, so the id is the tiebreak that makes the position total and the page boundary exact
  * rather than approximately right.
  *
- * `time` is a MySQL datetime string rather than a number because that is what the column
- * holds, so a bound parameter compares against it with no conversion on either side. It is
- * validated here rather than merely typed: a cursor is client-supplied like every other field
- * (§2.9). It is bound and never interpolated, so this is about refusing nonsense early rather
- * than about SQL safety — and about a bound, never authorization, which the query's own
- * citizenid join supplies.
+ * `time` is the instant **in UTC**, `YYYY-MM-DD HH:MM:SS`, and it never meets the column as
+ * a string. MICA-489: it used to be bound straight against `COALESCE(m.created_at,
+ * c.updated_at)`, which MariaDB reads in the *session's* time zone, and built from whatever
+ * the driver handed back — and oxmysql hands a `timestamp` back as epoch milliseconds, which
+ * the old builder could not read at all, so in game no inbox ever paged past its first
+ * screen. Had it been read, the number is the session's wall time parsed in the FXServer
+ * process's zone, so the boundary would have drifted by their difference. Now the database
+ * reads the instant (`UNIX_TIMESTAMP` on each `timestamp` column, which is the stored value
+ * with no zone applied) and compares it against epoch seconds: `recencyTime` turns the one
+ * into the wire string and `recencyEpoch` turns it back, so neither process's zone, the
+ * session's, nor a daylight-saving hour that repeats a wall time can move a page boundary.
+ *
+ * It is validated here rather than merely typed: a cursor is client-supplied like every other
+ * field (§2.9). It is bound and never interpolated, so this is about refusing nonsense early
+ * rather than about SQL safety — and about a bound, never authorization, which the query's
+ * own citizenid join supplies.
  */
 export type RecencyCursor = { time: string; id: number };
 
-/** `YYYY-MM-DD HH:MM:SS`, the shape a `timestamp` column round-trips as. `T` accepted too. */
+/** `YYYY-MM-DD HH:MM:SS`. `T` accepted too. */
 const SQL_DATETIME = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/;
 
+/** Epoch seconds as the cursor's UTC string; `null` for anything that is not one. */
+const utcString = (seconds: number): string | null => {
+  const at = new Date(seconds * 1000);
+  return Number.isNaN(at.getTime()) ? null : at.toISOString().slice(0, 19).replace('T', ' ');
+};
+
 /**
- * Whatever the driver handed back for a timestamp, as the string a cursor can carry.
+ * The `time` half of a cursor from the epoch seconds the inbox query projects.
  *
- * oxmysql answers a `timestamp` as a string on some builds and as a `Date` on others, and a
- * cursor has to be one thing on the wire. Anything this cannot read answers `null`, which the
- * caller turns into "no further page": a list that stops one page early is visible and
- * reportable, where a malformed cursor echoed back is a boundary that never advances and a
- * "load more" that returns the same page forever.
+ * mysql2 answers `UNIX_TIMESTAMP` of a whole-second `timestamp` as a number; a numeric string
+ * (a `DECIMAL`, should a column ever gain fractional seconds) is read too, truncated to the
+ * second the cursor carries. Anything else answers `null`, which the caller turns into "no
+ * further page": a list that stops one page early is visible and reportable, where a
+ * malformed cursor echoed back is a boundary that never advances and a "load more" that
+ * returns the same page forever.
  */
-export function toSqlDateTime(raw: unknown): string | null {
-  if (raw instanceof Date) {
-    return Number.isNaN(raw.getTime()) ? null : raw.toISOString().slice(0, 19).replace('T', ' ');
-  }
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim().slice(0, 19);
-  return SQL_DATETIME.test(trimmed) ? trimmed.replace('T', ' ') : null;
+export function recencyTime(raw: unknown): string | null {
+  const seconds =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+        ? Number(raw)
+        : NaN;
+  // Safe to floor: no `timestamp` in mica.sql has fractional seconds, so this never moves one.
+  return Number.isFinite(seconds) ? utcString(Math.floor(seconds)) : null;
+}
+
+/**
+ * A cursor's `time` as the epoch seconds the query compares against, or `null` when it does
+ * not name a real instant. Read as UTC, whatever zone this process runs in. A string that
+ * parses but does not round-trip (`2026-02-30`, which `Date` rolls into March) is refused
+ * rather than silently moved.
+ */
+export function recencyEpoch(time: string): number | null {
+  const trimmed = time.trim();
+  if (!SQL_DATETIME.test(trimmed)) return null;
+  const canonical = trimmed.replace('T', ' ');
+  const ms = Date.parse(`${canonical.replace(' ', 'T')}Z`);
+  if (Number.isNaN(ms)) return null;
+  const seconds = ms / 1000;
+  return utcString(seconds) === canonical ? seconds : null;
 }
 
 /** A `RecencyCursor` out of a payload, or a refusal. Both halves are required. */
 export function recencyCursor(raw: unknown): RecencyCursor {
   const body = fields(raw);
-  const time = toSqlDateTime(body.time);
-  if (time === null) throw REQUIRED.cursor();
-  return { time, id: requirePositiveInt(body.id, 'cursor') };
+  if (typeof body.time !== 'string' || recencyEpoch(body.time) === null) throw REQUIRED.cursor();
+  return { time: body.time.trim().replace('T', ' '), id: requirePositiveInt(body.id, 'cursor') };
 }

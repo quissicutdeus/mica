@@ -83,3 +83,4 @@ after the link — `lane-protocol` has why.
 - [A dropped guard can fail closed downstream](a-dropped-guard-can-fail-closed.md)
 - [A snapshot of `emitNet.mock.calls` keeps growing](mock-calls-is-a-live-array.md)
 - [An ISO cutoff fails only in strict mode](iso-cutoff-fails-only-in-strict-mode.md)
+- [oxmysql answers a timestamp as zone-skewed epoch ms](oxmysql-timestamps-are-epoch-ms.md)

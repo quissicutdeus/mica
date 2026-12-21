@@ -89,13 +89,21 @@ const get = async (data: unknown) => {
   };
 };
 
+/** A fixture's `YYYY-MM-DD HH:MM:SS` (UTC) as the epoch seconds `UNIX_TIMESTAMP` answers. */
+const epochOf = (utc: string) => Date.parse(`${utc.replace(' ', 'T')}Z`) / 1000;
+
+/** The sort key every statement here is asked to page on (MICA-489). */
+const SORT_KEY = 'COALESCE(UNIX_TIMESTAMP(m.`created_at`), UNIX_TIMESTAMP(c.`updated_at`))';
+
 /**
- * A row as `findForCitizen`'s own SELECT hands it back: the conversation, plus the last
- * message flattened onto it. The counting `Database` does not execute SQL, so the fixture is
- * what the query *would* have returned — already in the sort order the query declares.
+ * A row as `findForPhone`'s own SELECT hands it back: the conversation, plus the last
+ * message flattened onto it, plus `inbox_recency`, the sort key as epoch seconds. The counting
+ * `Database` does not execute SQL, so the fixture is what the query *would* have returned —
+ * already in the sort order the query declares.
  */
 const row = (id: number, lastMessageTime: string | null) => ({
   id,
+  inbox_recency: epochOf(lastMessageTime ?? '2020-01-01 00:00:00'),
   citizenid: CALLER,
   is_group: 0,
   name: null,
@@ -141,7 +149,7 @@ describe('the first page is the most recently messaged threads, whatever their i
     await get({});
 
     const sql = db.statements[0].sql;
-    expect(sql).toContain('ORDER BY COALESCE(m.`created_at`, c.`updated_at`) DESC, c.`id` DESC');
+    expect(sql).toContain(`ORDER BY ${SORT_KEY} DESC, c.\`id\` DESC`);
   });
 
   /**
@@ -158,7 +166,7 @@ describe('the first page is the most recently messaged threads, whatever their i
 
     // The fixture is what the SQL would return; what is asserted is that the sort key names
     // both columns rather than only the message's.
-    expect(db.statements[0].sql).toContain('COALESCE(m.`created_at`, c.`updated_at`)');
+    expect(db.statements[0].sql).toContain(SORT_KEY);
     expect(reply.rows).toHaveLength(2);
   });
 });
@@ -175,16 +183,14 @@ describe('the cursor is a position in that order, and a bound rather than author
     await get({ cursor: { time: '2026-05-05 05:05:05', id: 12 }, limit: 10 });
 
     const { sql, params } = db.statements[0];
-    expect(sql).toContain(
-      'AND (COALESCE(m.`created_at`, c.`updated_at`) < ? OR (COALESCE(m.`created_at`, c.`updated_at`) = ? AND c.`id` < ?))'
-    );
+    expect(sql).toContain(`AND (${SORT_KEY} < ? OR (${SORT_KEY} = ? AND c.\`id\` < ?))`);
     // The caller's own citizenid first — the join that makes this their inbox and not anyone
     // else's — then the cursor's two halves, then the limit. A cursor never widens that join.
     expect(params).toEqual([
       CALLER,
       TEST_PHONE_ID,
-      '2026-05-05 05:05:05',
-      '2026-05-05 05:05:05',
+      epochOf('2026-05-05 05:05:05'),
+      epochOf('2026-05-05 05:05:05'),
       12,
       11
     ]);
@@ -196,7 +202,7 @@ describe('the cursor is a position in that order, and a bound rather than author
 
     await get({});
 
-    expect(db.statements[0].sql).not.toContain('OR (COALESCE');
+    expect(db.statements[0].sql).not.toContain(`OR (${SORT_KEY}`);
     expect(db.statements[0].params).toEqual([CALLER, TEST_PHONE_ID, PAGE + 1]);
   });
 
@@ -209,7 +215,10 @@ describe('the cursor is a position in that order, and a bound rather than author
     { time: '2026-05-05 05:05:05' },
     { id: 12 },
     { time: 'yesterday', id: 12 },
-    { time: '2026-05-05 05:05:05', id: 0 }
+    { time: '2026-05-05 05:05:05', id: 0 },
+    // Parses, but `Date` would roll it into March: not a real instant, so not a position.
+    { time: '2026-02-30 05:05:05', id: 12 },
+    { time: 1780315200, id: 12 }
   ]) {
     it(`refuses a malformed cursor ${JSON.stringify(bad)}`, async () => {
       db.answerQuery([], []);
@@ -264,22 +273,67 @@ describe('the reply says where the next page starts, rather than leaving it to b
   });
 
   /**
-   * A `Date` from the driver and a string from the driver have to produce the same cursor —
-   * oxmysql answers a `timestamp` as either depending on the build, and a cursor that differs
-   * by build is a page boundary that only advances on some servers.
+   * MICA-489, the in-game failure. oxmysql answers every `timestamp` as epoch milliseconds
+   * (`typeCast` in its `utils/typeCast.ts`), and the cursor used to be built from
+   * `last_message_time`, which could not read a number: every inbox stopped at its first
+   * page, on every server, in every zone. The cursor comes from the projected sort key now,
+   * whatever shape the display columns arrive in.
    */
-  it('normalises a Date timestamp to the same string a cursor carries', async () => {
+  it('builds the cursor from the sort key when the driver answers timestamps as numbers', async () => {
+    const asOxmysql = (id: number, utc: string) => ({
+      ...row(id, utc),
+      updated_at: Date.parse('2020-01-01T00:00:00Z'),
+      last_message_time: epochOf(utc) * 1000
+    });
+    db.answerQuery([asOxmysql(1, '2026-09-01 12:00:00'), asOxmysql(2, '2026-08-01 12:00:00')], []);
+
+    const reply = await get({ limit: 1 });
+
+    expect(reply.nextCursor).toEqual({ time: '2026-09-01 12:00:00', id: 1 });
+  });
+
+  /**
+   * The position is the instant, and the next page asks for exactly that instant back — not a
+   * wall time the database would read in its session's zone, nor one this process formatted in
+   * its own. Run in a zone that is neither UTC nor whole-hour, with a session-zone wall time in
+   * the display column that disagrees with the instant, as it does on any server not on UTC.
+   */
+  it('round-trips the cursor as the same epoch, whatever zone this process is in', async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Asia/Kolkata';
+    try {
+      db.answerQuery(
+        [
+          { ...row(1, '2026-09-01 12:00:00'), last_message_time: '2026-09-01 17:30:00' },
+          row(2, '2026-08-01 12:00:00')
+        ],
+        []
+      );
+      const first = await get({ limit: 1 });
+      expect(first.nextCursor).toEqual({ time: '2026-09-01 12:00:00', id: 1 });
+
+      db.reset();
+      db.answerQuery([row(2, '2026-08-01 12:00:00')], []);
+      await get({ limit: 1, cursor: first.nextCursor });
+
+      const at = epochOf('2026-09-01 12:00:00');
+      expect(db.statements[0].params).toEqual([CALLER, TEST_PHONE_ID, at, at, 1, 2]);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
+  /** A sort key the driver answered as nothing readable ends the list, rather than looping. */
+  it('ends the list on a sort key it cannot read', async () => {
     db.answerQuery(
-      [
-        { ...row(1, null), last_message_time: new Date('2026-09-01T12:00:00Z') },
-        row(2, '2026-08-01 12:00:00')
-      ],
+      [{ ...row(1, '2026-09-01 12:00:00'), inbox_recency: null }, row(2, '2026-08-01 12:00:00')],
       []
     );
 
     const reply = await get({ limit: 1 });
 
-    expect(reply.nextCursor).toEqual({ time: '2026-09-01 12:00:00', id: 1 });
+    expect(reply.nextCursor).toBeNull();
   });
 
   /** An over-large `limit` is clamped, not refused — the request is legitimate, the number is not. */

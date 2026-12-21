@@ -296,9 +296,10 @@ describe('shipped repositories — inherited guarantees', () => {
     });
 
     const sql = String(dbMock.query.mock.calls[0][0]).replace(/\s+/g, ' ');
-    expect(sql).toContain('COALESCE(m.`created_at`, c.`updated_at`) < ?');
-    expect(sql).toContain('COALESCE(m.`created_at`, c.`updated_at`) = ? AND c.`id` < ?');
-    expect(sql).toContain('ORDER BY COALESCE(m.`created_at`, c.`updated_at`) DESC, c.`id` DESC');
+    const key = 'COALESCE(UNIX_TIMESTAMP(m.`created_at`), UNIX_TIMESTAMP(c.`updated_at`))';
+    expect(sql).toContain(`${key} < ?`);
+    expect(sql).toContain(`${key} = ? AND c.\`id\` < ?`);
+    expect(sql).toContain(`ORDER BY ${key} DESC, c.\`id\` DESC`);
     expect(sql).toContain('LIMIT ?');
     // The caller's citizenid first — the join that makes this their inbox — then the cursor's
     // time twice (once per arm) and its id, then the page plus the probe row. No value from
@@ -306,8 +307,10 @@ describe('shipped repositories — inherited guarantees', () => {
     expect(dbMock.query.mock.calls[0][1]).toEqual([
       'CIT_A',
       'PHONE_A',
-      '2026-05-05 05:05:05',
-      '2026-05-05 05:05:05',
+      // The cursor's UTC time as epoch seconds (MICA-489): compared as an instant, so no
+      // session or process time zone can move it.
+      Date.parse('2026-05-05T05:05:05Z') / 1000,
+      Date.parse('2026-05-05T05:05:05Z') / 1000,
       900,
       26
     ]);
@@ -323,8 +326,34 @@ describe('shipped repositories — inherited guarantees', () => {
     // No predicate at all rather than a sentinel date compared against — the `ORDER BY` still
     // names the sort key, so the assertion is about the comparison, not the expression.
     expect(sql).not.toContain('c.`id` < ?');
-    expect(sql).not.toContain('COALESCE(m.`created_at`, c.`updated_at`) < ?');
+    expect(sql).not.toContain('UNIX_TIMESTAMP(c.`updated_at`)) < ?');
     expect(dbMock.query.mock.calls[0][1]).toEqual(['CIT_A', 'PHONE_A', 26]);
+  });
+
+  /**
+   * MICA-489's sort key is projected for the cursor and nothing else. Asked of the repository
+   * rather than of `conversations:get`, whose `conversationForReader` rebuilds each row from a
+   * whitelist and would hide the key whether or not `findForPhone` strips it: this is the
+   * layer any other caller of `findForPhone` would read.
+   */
+  it('findForPhone keeps its sort key out of the rows it returns', async () => {
+    const at = Date.parse('2026-09-01T12:00:00Z') / 1000;
+    dbMock.query.mockResolvedValue([
+      { id: 1, citizenid: 'CIT_A', status: 'active', inbox_recency: at },
+      { id: 2, citizenid: 'CIT_A', status: 'active', inbox_recency: at - 60 }
+    ]);
+    dbMock.query.mockClear();
+
+    const { rows, nextCursor } = await (conversations.repo as any).findForPhone(
+      'CIT_A',
+      'PHONE_A',
+      { limit: 1, cursor: null }
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).not.toHaveProperty('inbox_recency');
+    // Stripped from the row, still read for the cursor.
+    expect(nextCursor).toEqual({ time: '2026-09-01 12:00:00', id: 1 });
   });
 
   /**

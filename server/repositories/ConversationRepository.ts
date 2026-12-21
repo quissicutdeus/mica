@@ -14,7 +14,7 @@ import {
   sealRow,
   UNREADABLE_CONTENT
 } from '../lib/contentCipher';
-import { toSqlDateTime, type RecencyCursor } from '../lib/payload';
+import { recencyEpoch, recencyTime, type RecencyCursor } from '../lib/payload';
 import { PHONE_NUMBERS_TABLE } from '../lib/phoneNumbers';
 import { isDuplicateKey } from '../lib/sqlErrors';
 import { versionContext, writeVersioned } from '../lib/versions';
@@ -922,8 +922,18 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
      * Written once and used three times — the projection, the cursor predicate and the sort —
      * because the three disagreeing is the whole failure mode: a page boundary tested against
      * one expression and drawn by another skips rows silently.
+     *
+     * The instant, as epoch seconds, and never the column's wall time (MICA-489). MariaDB
+     * reads a `timestamp` in the session's time zone and oxmysql hands it to JavaScript as that
+     * wall time parsed in the FXServer process's zone, so a cursor built from the row and
+     * compared against the column drifted by any difference between the two — and in a zone
+     * with daylight saving, two instants an hour apart share one wall time. `UNIX_TIMESTAMP`
+     * of a `timestamp` column is its stored value with no zone applied, taken per column
+     * before the `COALESCE` so no conversion happens in between; the cursor is compared as
+     * that number too (`recencyEpoch`). A filesort either way: nothing indexes a key across
+     * two tables.
      */
-    const sortKey = 'COALESCE(m.`created_at`, c.`updated_at`)';
+    const sortKey = 'COALESCE(UNIX_TIMESTAMP(m.`created_at`), UNIX_TIMESTAMP(c.`updated_at`))';
 
     /**
      * Strictly past the last row the caller already holds, in the compound order: an earlier
@@ -931,7 +941,13 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
      */
     const cursorClause =
       page.cursor === null ? '' : `AND (${sortKey} < ? OR (${sortKey} = ? AND c.\`id\` < ?))`;
-    if (page.cursor !== null) params.push(page.cursor.time, page.cursor.time, page.cursor.id);
+    if (page.cursor !== null) {
+      // `recencyCursor` refused any time that does not parse, so this is never null here; a
+      // cursor built some other way is refused rather than bound as nothing.
+      const at = recencyEpoch(page.cursor.time);
+      if (at === null) throw new Error('findForPhone: cursor time is not a UTC datetime');
+      params.push(at, at, page.cursor.id);
+    }
     // One more than the page, so "is there another" is answered by the read rather than guessed.
     params.push(page.limit + 1);
 
@@ -941,6 +957,7 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
     // (`moderated`) neither counts as unread nor previews (MICA-426).
     const query = `
             SELECT c.*,
+            ${sortKey} as inbox_recency,
             (SELECT COUNT(*) FROM mica_messages unread
                 WHERE unread.conversation_id = c.id
                 AND unread.status = 'active'
@@ -983,7 +1000,7 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
     // Declared by `services/Messages.ts`, which every server that reads this has loaded; a
     // sealed value with no declaration to open it by reads as the padlock, never as ciphertext.
     const sealedMessage = encryptedColumn('mica_messages', 'message');
-    const rows = kept.map((row) => {
+    const rows = kept.map(({ inbox_recency: _position, ...row }) => {
       const raw = row.last_message_text;
       const text =
         typeof raw !== 'string' || !isSealed(raw)
@@ -1017,13 +1034,14 @@ export class ConversationRepository extends SchemaRepository<ConversationRow> {
     /**
      * The last kept row's own position, which is where the next page starts.
      *
-     * A timestamp this cannot read ends the list rather than emitting a cursor the predicate
-     * above would not match — see `toSqlDateTime`. `null` is also what a page shorter than the
-     * limit answers, so the client is told the end rather than inferring it from a short page
-     * and paying an empty request to find out.
+     * Read off the sort key itself, never off `last_message_time`/`updated_at`, which oxmysql
+     * answers in the process's zone (MICA-489). A value this cannot read ends the list rather
+     * than emitting a cursor the predicate above would not match — see `recencyTime`. `null`
+     * is also what a page shorter than the limit answers, so the client is told the end rather
+     * than inferring it from a short page and paying an empty request to find out.
      */
     const last = kept[kept.length - 1];
-    const lastTime = last ? toSqlDateTime(last.last_message_time ?? last.updated_at) : null;
+    const lastTime = last ? recencyTime(last.inbox_recency) : null;
     const nextCursor =
       hasMore && last && lastTime !== null ? { time: lastTime, id: Number(last.id) } : null;
 
