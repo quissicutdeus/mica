@@ -69,6 +69,15 @@ literal paths, restore with Edit, then rerun the real gate. A one-liner that
 rewrites a file through a shell variable is refused by the worktree guard and
 proves nothing.
 
+**In the shared main checkout, never break a file to prove a check.** Siblings
+build and run gates against that tree while your break is live: on 2026-12-20 a
+deliberate break in `server/lib/moderation.ts` sat under another lane's
+`test:endpoints` for 40 seconds, and a verify read a lane's broken store as five
+failures. Make your own worktree under `.claude/worktrees/<callsign>-<topic>`,
+with its own `pnpm install --frozen-lockfile --offline`, copy in the files you
+need, break and restore there, and remove it when you are done. Stop only
+processes you started, by PID: a `pkill -f` pattern also kills a sibling's run.
+
 ## Find the e2e spec before you say there is none
 
 Before writing "no e2e spec covers this", grep `web/e2e` for the testids,

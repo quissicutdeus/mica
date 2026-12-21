@@ -80,7 +80,7 @@ each agent's frontmatter, so change both together and say why here.
 | `web`         | opus             | high   | busiest lane; Web APIs past Chromium 103 go unchecked       |
 | `sdk`         | opus             | high   | public surface; breaks add-ons nobody here builds           |
 | `review`      | opus             | xhigh  | pure reasoning against the threat model                     |
-| `ci`          | sonnet           | high   | a gate that fails open is found by reasoning, not tests     |
+| `ci`          | opus             | xhigh  | a gate that fails open is found by reasoning, not tests     |
 | `e2e`         | sonnet           | high   | the spec itself is the check, and it runs                   |
 | `docs`        | sonnet           | medium | accuracy comes from reading the code, not from thinking     |
 | `verify`      | claude-haiku-5-5 | medium | mechanical: run, keep exit codes, reconcile counts          |
@@ -234,7 +234,14 @@ message reads as something to answer instead of something to execute.
   check that something tracked will wake you.
 - **Send a `review` lane before committing server code that writes player
   data**, and again after any rewrite of a delete path. Each review round on
-  such code has found a real must-fix after every suite was green.
+  such code has found a real must-fix after every suite was green. **Send one
+  before committing any change to `@mica/sdk`'s public surface** too — a new
+  export, a new method on a returned store, a widened type: add-ons nobody here
+  builds compile against it, so a mistake shipped there cannot be taken back.
+- `ci` runs on opus since 2026-12-20. On sonnet it shipped a CI script that
+  needed `jq`, which the runner image lacks; the step only warned, so it read as
+  a pass, and its tests passed here because this machine has `jq`. A CI change
+  is proven on the runner image's tools, not the host's.
 - Splitting entangled work into commits: back up the whole diff and untracked
   files, stage one commit, `git stash push --keep-index --include-untracked`,
   gate that exact tree, commit, `git stash pop --index`, then diff the restored
