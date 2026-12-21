@@ -1044,7 +1044,15 @@ What a purge leaves as it is:
 - **A group thread or channel others are still in** (`registerSharedRows`). The
   owner's own membership and messages are erased, but the thread or channel
   stays live while another member is `active`, and the next orphan sweep erases
-  it once the last has gone. Messages and Dark Chat register theirs.
+  it once the last has gone. Messages and Dark Chat register theirs. What a
+  player's own delete leaves them over it (MICA-435): no right at all. Their
+  Dark Chat channels pass to the longest-standing live member before the purge,
+  and a group thread's admin rights lapse with their erased participant row. The
+  thread row itself keeps their citizenid, so it is still listed in their own
+  data export, and nobody is promoted, so a group whose only admin has gone has
+  none. The character-deleted purge and the orphan sweep run no pre-delete hook,
+  so a channel the deleted character owned keeps their citizenid, with no owner,
+  until it is erased.
 - **A table with no `status`.** A purge skips it, since there is nothing to
   move. The rows below used to be this case and no longer are.
 

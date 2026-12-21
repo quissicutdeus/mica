@@ -98,10 +98,21 @@ const shared = new Map<string, SharedRows>();
  *
  * **What happens to the row after that depends on who erased.** A deleted character's is erased
  * by the next orphan sweep once its last other member has gone. A privacy delete's is not: its
- * owner still exists, so no orphan sweep ever reaches it, and the thread or channel simply stays
- * `active`, theirs on paper, for as long as anyone is in it and after. That is the behaviour,
- * on purpose for now; what an owner who deleted their data still holds over a channel they
- * opened is its own question.
+ * owner still exists, so no orphan sweep ever reaches it.
+ *
+ * **What a player's own delete leaves them over it (MICA-435), decided as it stands:**
+ * - A Dark Chat channel is not theirs by then. Their pre-delete hook leaves every channel, and
+ *   `settleOwnership` hands each one they owned to its longest-standing live member, so the
+ *   row's owner is the heir before this purge reads it.
+ * - A group thread's rights lapse. Rename and delete-for-all ask for a live `admin`
+ *   participant row, and the erase marks theirs erased and left. The thread row itself still
+ *   carries their citizenid, though, so it stays `active` and is still listed in their own
+ *   export, which hides only `erased` rows.
+ * - Nobody is promoted in their place. A group whose only admin has gone, by a delete or an
+ *   ordinary leave, has no admin.
+ *
+ * The character-deleted purge and the orphan sweep run no hook. A channel the deleted character
+ * owned keeps their citizenid, and nobody owns it until it is erased.
  *
  * Registered by the owning service, once — `server/lib` names no service's table itself.
  */
