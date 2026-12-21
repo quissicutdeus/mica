@@ -30,8 +30,13 @@ concurrency:
   group: verify-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# No `permissions:` block: Forgejo ignores GitHub's (and warns on every job). A run's own
-# token reads and writes this repository and no other; nothing here writes with it.
+# No `permissions:` block: Forgejo ignores GitHub's, so one here narrows nothing and only
+# draws a warning on every job (MICA-458). Do not add one back: the field is GitHub's, and
+# GitHub no longer runs this repository. What a job's token can do is a fact about the
+# server and the repository's settings, so the `job-token` job below asks Forgejo and fails
+# if the token is an administrator's or can write to a different repository: it tries one
+# label on the public, empty `mica-token-probe` repository (which it first has to be able to
+# read, so a deleted probe repo fails rather than "refuses") and must be refused.
 
 jobs:
   verify:
@@ -556,6 +561,22 @@ jobs:
           MICA_DB_USER: root
           MICA_DB_PASSWORD: mica-test
         run: node scripts/test-endpoints.js
+
+  # What the job token can reach, asked of Forgejo rather than read from the YAML, which it
+  # ignores (MICA-458): a repository-write token, never an administrator's. Read-only, a few
+  # seconds, no checkout beyond the script. Failing here reddens the run and the commit, which
+  # is the whole signal; it is deliberately not in the deploys' `needs`, so a Forgejo upgrade
+  # that widens the token is a loud red run and not a deploy that quietly stops.
+  job-token:
+    name: Job token scope
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Probe what this job's token can reach
+        env:
+          TOKEN: ${{ github.token }}
+        run: sh scripts/check-job-token.sh
 
   # The deploys, after Verify, in Verify: a push to dev deploys dev.mica.gg and the FiveM
   # resource, a push to main deploys mica.gg. They were a separate workflow fired by
