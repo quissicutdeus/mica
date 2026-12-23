@@ -128,7 +128,9 @@ export default tseslint.config(
         projectService: true,
         extraFileExtensions: ['.svelte'],
         parser: tseslint.parser,
-        svelteConfig
+        // Without `compilerOptions`: ESLint serializes this for its cache, and refuses the
+        // function `warningFilter` is.
+        svelteConfig: { preprocess: svelteConfig.preprocess }
       }
     }
   },

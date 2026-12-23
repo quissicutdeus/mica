@@ -22,5 +22,16 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
  * visible — a warning nothing acts on is how the filter came to be here in the first place.
  */
 export default {
-  preprocess: vitePreprocess()
+  preprocess: vitePreprocess(),
+  /**
+   * Three deprecations, and only these: Svelte 5.63 began warning about `use:`, `class:` and
+   * `{@const}`, which still work and are used in 239 places. Named one by one, so any other
+   * warning still fails `pnpm check`. Remove a code once its uses are gone.
+   */
+  compilerOptions: {
+    warningFilter: (warning) =>
+      !['action_deprecated', 'class_directive_deprecated', 'const_tag_deprecated'].includes(
+        warning.code
+      )
+  }
 };
