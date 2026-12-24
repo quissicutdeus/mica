@@ -220,7 +220,11 @@ describe('.claude/settings.json hook commands', () => {
   });
 
   it.each(commands)('$event: $command is an existing executable file', ({ command }) => {
-    const path = command.replaceAll('$CLAUDE_PROJECT_DIR', ROOT);
+    // The script, whether the command is its bare path or a guard around it
+    // (`g="$CLAUDE_PROJECT_DIR/..."; [ -f "$g" ] || ...`).
+    const script = /\$CLAUDE_PROJECT_DIR\/[^"'\s;]+/.exec(command)?.[0];
+    expect(script, `${command} names no script of this repo`).toBeDefined();
+    const path = script!.replace('$CLAUDE_PROJECT_DIR', ROOT);
     expect(existsSync(path), `${command} resolves to ${path}, which does not exist`).toBe(true);
     expect(() => accessSync(path, constants.X_OK), `${path} is not executable`).not.toThrow();
   });
