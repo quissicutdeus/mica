@@ -33,6 +33,9 @@ HealthRetries=3
 Notify=healthy
 
 [Service]
+# A ceiling, several times what it has been seen to use: past it the kernel kills inside this
+# container, not whatever else hoth runs.
+MemoryMax=512M
 Restart=always
 
 [Install]
