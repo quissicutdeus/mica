@@ -322,6 +322,43 @@ describe('the micaschema command dispatch', () => {
     expect(reportSpy).not.toHaveBeenCalled();
   });
 
+  /**
+   * What `scripts/deploy/deploy.sh` waits on. RCON hears only what a command prints at once, so
+   * the answer has to be printed by the time the handler returns.
+   */
+  describe('status, the last apply for a caller that cannot hear it finish', () => {
+    const plan = (over: object) => [{ missingTable: false, additive: [], drift: [], ...over }];
+    const status = () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      log.mockClear();
+      registeredCommands.get('micaschema')!(0, ['status']);
+      return log.mock.calls.map(([line]) => line);
+    };
+    const apply = async (plans: unknown, additive = noAdditive()) => {
+      dbMock.query.mockResolvedValue([]);
+      __setSchemaReadyForTests({ kind: 'existing' });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(SchemaMigrator, 'apply').mockResolvedValueOnce(additive);
+      vi.spyOn(SchemaMigrator, 'plan').mockResolvedValueOnce(plans as never);
+      registeredCommands.get('micaschema')!(0, ['apply']);
+      expect(status()).toEqual(['[micaschema] last apply: running']);
+      await vi.waitFor(() => expect(status()).not.toEqual(['[micaschema] last apply: running']));
+      return status();
+    };
+
+    it('is up to date only when the database, asked again, has nothing left to change', async () => {
+      expect(await apply(plan({}))).toEqual(['[micaschema] last apply: up to date']);
+      expect(await apply(plan({ drift: ['a type changed'] }))).toEqual([
+        '[micaschema] last apply: differences remain'
+      ]);
+    });
+
+    it('is failed when a statement failed, whatever the plan would say', async () => {
+      const failed = { applied: [], failed: { description: 'x', error: 'y' }, remaining: [] };
+      expect(await apply(plan({}), failed)).toEqual(['[micaschema] last apply: failed']);
+    });
+  });
+
   it('still lets the console through the ace check to apply', async () => {
     const handler = registeredCommands.get('micaschema');
     vi.spyOn(SchemaMigrator, 'apply').mockResolvedValueOnce(noAdditive());

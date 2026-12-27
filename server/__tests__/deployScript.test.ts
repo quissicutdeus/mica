@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -143,6 +143,7 @@ esac`
 
   const read = (p: string) => readFileSync(join(home, p), 'utf8').trim();
   return {
+    bin,
     commits,
     origin,
     git,
@@ -258,5 +259,75 @@ describe.skipIf(!trial)('deploy.sh, prepare then deploy', () => {
       expect(r.calls).not.toMatch(/systemctl|reload/);
       expect(b.live()).toEqual(before);
     }
+  });
+});
+
+/**
+ * The half that talks to the game server, with the real python3 against a stand-in that speaks
+ * RCON. The server is a process of its own, since the script is run synchronously. It answers
+ * `micaschema status` with each of `statuses` in turn and then stays on the last.
+ */
+const python = canRun(
+  spawnSync('python3', ['--version']).status === 0 ? null : '`python3` is not installed',
+  "the deploy script's RCON tests"
+);
+const SERVER = `
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1], flush=True)
+restart, statuses = sys.argv[1], sys.argv[2:]
+while True:
+    data, who = s.recvfrom(4096)
+    command = data[9:].decode().split(" ", 1)
+    reply = "Invalid password." if command[0] != "x" else ""
+    if command[1:] == ["restart mica"] and not reply: reply = restart
+    if command[1:] == ["micaschema status"]:
+        reply = "[micaschema] last apply: " + (statuses.pop(0) if len(statuses) > 1 else statuses[0]) + "\\n"
+    print(command[1], flush=True)
+    s.sendto(b"\\xff\\xff\\xff\\xffprint " + reply.encode(), who)
+`;
+
+describe.skipIf(!trial || !python)('deploy.sh, against a game server', () => {
+  const deployTo = async (restart: string, ...statuses: string[]) => {
+    const server = spawn('python3', ['-c', SERVER, restart, ...statuses]);
+    let heard = '';
+    server.stdout.on('data', (d: Buffer) => (heard += d.toString()));
+    try {
+      await vi.waitFor(() => expect(heard).toContain('\n'), { timeout: 10_000 });
+      const [port] = heard.split('\n');
+      const b = box();
+      rmSync(join(b.bin, 'python3'));
+      const r = b.ask(`deploy ${b.commits[1]}`, { MICA_DEPLOY_RCON_PORT: port });
+      await vi.waitFor(() => expect(heard).toContain('restart mica'), { timeout: 10_000 });
+      return { ...r, heard: heard.split('\n').slice(1, -1) };
+    } finally {
+      server.kill('SIGKILL');
+    }
+  };
+
+  it('restarts mica, applies the schema, and waits for the answer', async () => {
+    const r = await deployTo('Stopping resource mica', 'running', 'up to date');
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('the database is up to date');
+    expect(r.out).toContain('deployed dev @');
+    expect(r.heard.slice(0, 3)).toEqual(['restart mica', 'micaschema apply', 'micaschema status']);
+  });
+
+  it.each(['failed', 'differences remain', 'not run'])(
+    'fails when the apply comes to "%s"',
+    async (status) => {
+      const r = await deployTo('Stopping resource mica', status);
+      expect(r.status).not.toBe(0);
+      expect(r.out).toContain(`micaschema apply: ${status}`);
+      expect(r.out).not.toContain('deployed dev @');
+    }
+  );
+
+  it('never applies a schema for a reload that did not happen', async () => {
+    const r = await deployTo("Couldn't find resource mica.", 'up to date');
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('micaOS NOT reloaded');
+    expect(r.heard).toEqual(['restart mica']);
   });
 });

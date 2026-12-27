@@ -42,6 +42,7 @@ principals to check.
 | --------------------------------------- | --------------------------------------------------------------------------------------- |
 | `micaschema`                            | Reports where the database differs from the code. Changes nothing                       |
 | `micaschema apply`                      | **Console only.** Runs pending migrations, then creates missing tables and adds columns |
+| `micaschema status`                     | Prints what the last `apply` since start came to, for a script that sent it over RCON   |
 | `micamedia`                             | Reports `mica_media`'s size and its top ten holders. Changes nothing                    |
 | `micamedia prune`                       | **Console only.** Expires old media and erases orphaned media now; deletes nothing      |
 | `micastorage`                           | Reports every `mica_` table's size and rows by status, largest first. Changes nothing   |

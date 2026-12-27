@@ -9,6 +9,8 @@ import { isAdmin } from './Admin';
 import { notifyPlayer } from '../lib/shell';
 import { dropOwnerForeignKeys, reportOwnerForeignKeys } from '../lib/ownerForeignKeys';
 import { whenSchemaReady } from '../lib/schemaBootstrap';
+import { schemaReady } from '../lib/schemaReady';
+import { isNoop } from '../lib/migrate';
 import { traceOf } from '../lib/sqlErrors';
 
 /**
@@ -55,11 +57,13 @@ import { traceOf } from '../lib/sqlErrors';
  *   by mistake). With them gone first, it widens.
  *
  * Migration 0006 is the same drop, recorded in the ledger; after this step it finds nothing.
+ *
+ * @returns whether everything it attempted was applied.
  */
-export const runApply = async (source: number): Promise<void> => {
+export const runApply = async (source: number): Promise<boolean> => {
   if (source !== 0) {
     console.log('[micaschema] apply only runs from the server console.');
-    return;
+    return false;
   }
 
   // MICA-300. Stops the command when it cannot finish, like a failed migration.
@@ -71,7 +75,7 @@ export const runApply = async (source: number): Promise<void> => {
       '[mica] could not drop the foreign keys onto players; nothing else was applied:',
       traceOf(error)
     );
-    return;
+    return false;
   }
   if (dropped > 0) console.log(`[mica] dropped ${dropped} foreign key(s) onto players.`);
 
@@ -85,7 +89,7 @@ export const runApply = async (source: number): Promise<void> => {
       console.error(`[mica] not attempted: ${result.remaining.join(', ')}`);
     }
     console.error('[mica] additive changes were not applied — fix the migration first.');
-    return;
+    return false;
   }
 
   const additive = await SchemaMigrator.apply();
@@ -97,11 +101,43 @@ export const runApply = async (source: number): Promise<void> => {
     if (additive.remaining.length > 0) {
       console.error(`[mica] not attempted: ${additive.remaining.join(', ')}`);
     }
-    return;
+    return false;
   }
 
   if (additive.applied.length === 0 && result.applied.length === 0 && dropped === 0) {
     console.log('[mica] schema is already up to date.');
+  }
+  return true;
+};
+
+/**
+ * What the last `micaschema apply` of this start came to, for `micaschema status`.
+ *
+ * An apply answers long after the command returned, so whatever sent it over RCON, which hears
+ * only what a command prints at once, never learns how it went. `scripts/deploy/deploy.sh` sends
+ * the apply, asks this until it settles, and fails the deploy on anything but `up to date`.
+ */
+type ApplyStatus = 'not run' | 'running' | 'up to date' | 'failed' | 'differences remain';
+let applyStatus: ApplyStatus = 'not run';
+
+/**
+ * Run an apply and then ask the database again, rather than trust that what was attempted
+ * landed: drift the migrator refuses to touch is not an error to `runApply`, and is not up to
+ * date either. Waits for the first-start check, so an apply sent the moment the resource is up
+ * cannot run beside the create of a fresh database.
+ */
+const applyFromConsole = async (source: number): Promise<void> => {
+  applyStatus = 'running';
+  try {
+    await schemaReady();
+    if (!(await runApply(source))) {
+      applyStatus = 'failed';
+      return;
+    }
+    applyStatus = (await SchemaMigrator.plan()).every(isNoop) ? 'up to date' : 'differences remain';
+  } catch (error) {
+    applyStatus = 'failed';
+    console.error('[micaschema] apply failed:', traceOf(error));
   }
 };
 
@@ -129,10 +165,15 @@ RegisterCommand(
 
     // `isAdmin(0)` is true — the console is trusted by definition (AGENTS.md §1) — so this
     // gate does not stand between an operator and `apply`.
-    if ((args?.[0] ?? '').toLowerCase() === 'apply') {
-      void runApply(source).catch((error) => {
-        console.error('[micaschema] apply failed:', traceOf(error));
-      });
+    const sub = (args?.[0] ?? '').toLowerCase();
+    if (sub === 'apply') {
+      // Refused here too, so a player's attempt cannot change what `status` says.
+      if (source === 0) void applyFromConsole(source);
+      else void runApply(source);
+      return;
+    }
+    if (sub === 'status') {
+      console.log(`[micaschema] last apply: ${applyStatus}`);
       return;
     }
 

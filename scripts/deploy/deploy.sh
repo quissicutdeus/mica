@@ -82,7 +82,8 @@ flock -w 1800 9 || die "another job has held $lock for 30 minutes; refusing to p
 printf '%s\n' "mica-deploy.sh $target pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$lock"
 trap ': >"$lock"' EXIT
 
-# MICA_DEPLOY_ROOT is for server/__tests__/deployScript.test.ts. An SSH session cannot set it.
+# MICA_DEPLOY_ROOT, and MICA_DEPLOY_RCON_PORT below, are for server/__tests__/deployScript.test.ts.
+# An SSH session cannot set them.
 root=${MICA_DEPLOY_ROOT:-/opt}/fivem-$target
 live=$root/server-data/vendor/mica
 cd "$live"
@@ -245,33 +246,56 @@ env_file=$root/.env
 rcon_password=$(sed -n 's/^RCON_PASSWORD=//p' "$env_file" | head -n 1)
 [ -n "$rcon_password" ] || die "no RCON_PASSWORD in $env_file -- the demo was rebuilt but micaOS was NOT reloaded"
 
-RCON_PASSWORD=$rcon_password RCON_PORT=$rcon_port python3 - <<'PYEOF'
-import os, socket, sys
+RCON_PASSWORD=$rcon_password RCON_PORT=${MICA_DEPLOY_RCON_PORT:-$rcon_port} python3 - <<'PYEOF'
+import os, re, socket, sys, time
 
 pw = os.environ["RCON_PASSWORD"]
 port = int(os.environ["RCON_PORT"])
+
+
+def rcon(command, failed):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(5)
+    s.sendto(b"\xff\xff\xff\xffrcon " + pw.encode() + b" " + command.encode(), ("127.0.0.1", port))
+    try:
+        reply = s.recvfrom(65535)[0].decode(errors="replace")
+    except OSError as e:
+        # Fail, do not warn. A reload that silently did not happen is precisely
+        # the bug this step exists to have stopped having.
+        sys.exit(f"rcon: no response to '{command}' from 127.0.0.1:{port} ({e}) -- {failed}")
+    if "Invalid password" in reply:
+        sys.exit(f"rcon: server rejected the password -- {failed}")
+    return reply
+
+
 # The resource is `mica` (MICA-274). This line said `micaOS` from the rename until
 # 2026-10-01, FXServer answered "Couldn't find resource micaOS.", and since only a
 # wrong password failed, every deploy reported a reload that never happened.
-msg = b"\xff\xff\xff\xffrcon " + pw.encode() + b" restart mica"
-
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-s.settimeout(5)
-s.sendto(msg, ("127.0.0.1", port))
-try:
-    reply = s.recvfrom(65535)[0].decode(errors="replace")
-except socket.timeout:
-    # Fail, do not warn. A reload that silently did not happen is precisely
-    # the bug this step exists to have stopped having.
-    sys.exit(f"rcon: no response from 127.0.0.1:{port} within 5s -- micaOS NOT reloaded")
+reply = rcon("restart mica", "micaOS NOT reloaded")
 print(reply.strip())
-if "Invalid password" in reply:
-    sys.exit("rcon: server rejected the password -- micaOS NOT reloaded")
 # Success has to be shown, not assumed: FXServer answers a restart it performed with
 # "Stopping resource mica", and anything else (an unknown resource, a refused
 # command) is a reload that did not happen.
 if "Stopping resource mica" not in reply:
     sys.exit("rcon: the server did not restart mica -- micaOS NOT reloaded")
+
+# Bring the server's database up to date with the code now running on it, with no backup first:
+# mica never does this itself (docs/schema-and-services.md), and these two servers hold test
+# data. The apply answers after its RCON reply has gone, so its result is asked for until there
+# is one, and anything but "up to date" fails the deploy.
+unapplied = "the new code is live, but its database is NOT up to date"
+rcon("micaschema apply", unapplied)
+status = "no answer"
+deadline = time.monotonic() + 180
+while time.monotonic() < deadline:
+    found = re.search(r"\[micaschema\] last apply: (.+)", rcon("micaschema status", unapplied))
+    status = found.group(1).strip() if found else "no answer"
+    if status not in ("running", "no answer"):
+        break
+    time.sleep(2)
+if status != "up to date":
+    sys.exit(f"micaschema apply: {status} -- {unapplied}; the server's console says why")
+print("the database is up to date")
 PYEOF
 
 echo "reloaded micaOS on 127.0.0.1:$rcon_port"

@@ -138,7 +138,13 @@ leaves everything live as it was.
    container answers `/mica-serve -health`, and fail when it never does;
 4. reloads the resource on the target's FiveM server over RCON (UDP,
    `127.0.0.1:30121` for dev, `:30120` for main), with the password from
-   `/opt/fivem-<target>/.env`.
+   `/opt/fivem-<target>/.env`;
+5. sends `micaschema apply`, then asks `micaschema status` until it settles, for
+   up to three minutes, and fails unless the answer is `up to date`. By then the
+   new code is already live, so a red deploy here means its database is behind
+   it. **No backup is taken first**, which is right for these two servers, whose
+   data is test data, and for no owner's: mica itself never changes an existing
+   schema at start.
 
 The demo containers publish `127.0.0.1:8676` (dev) and `127.0.0.1:8675` (main)
 and nothing else; the box's reverse proxy serves them as dev.mica.gg and

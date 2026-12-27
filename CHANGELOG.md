@@ -986,6 +986,11 @@ then on.
 
 ### Added
 
+**`micaschema status` says how the last `micaschema apply` went.** For a deploy
+script that sends the apply over RCON, which never hears the result: it prints
+`running`, `up to date`, `failed` or `differences remain`. micaOS still changes
+no existing database by itself.
+
 **Players choose their app icon shape and how numbers are written (MICA-444,
 MICA-445).** Settings > Display has an App Icons choice: rounded (as before),
 circle, squircle or square, applied to the home screen, dock, app drawer,
