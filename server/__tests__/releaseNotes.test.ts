@@ -182,6 +182,44 @@ describe('capEntry', () => {
   });
 });
 
+/**
+ * What went wrong on 2026-12-26: the add-on section had outgrown the cap by itself, its room was
+ * reserved whole, and the owner's part got none. The notes were a link and nothing else.
+ */
+describe('capEntry, when the add-on section alone is over the cap', () => {
+  const paragraphs = (name: string, n: number) =>
+    Array.from({ length: n }, (_, i) => `${name} ${i}. ${'x'.repeat(500)}`).join('\n\n');
+  const body =
+    `### Action required\n\n${paragraphs('Owner', 100)}\n\n### Added\n\nNew.\n\n` +
+    `### For add-on authors\n\n${paragraphs('Author', 100)}`;
+
+  it('gives it a quarter of the room, and the owner’s part the rest', () => {
+    const result = capEntry(body, 'v2026.09.23.1', 'quissicutdeus/mica');
+    expect(result.length).toBeLessThanOrEqual(MAX_ENTRY_CHARS);
+    expect(result.startsWith('### Action required\n\nOwner 0.')).toBe(true);
+    const addon = result.slice(result.indexOf('### For add-on authors'));
+    expect(addon).toContain('Author 0.');
+    expect(addon.length).toBeLessThanOrEqual(MAX_ENTRY_CHARS / 4);
+    expect(result.length - addon.length).toBeGreaterThan(MAX_ENTRY_CHARS * 0.7);
+  });
+
+  it('cuts both between paragraphs, never inside one, and leaves no bare heading', () => {
+    const result = capEntry(body, 'v2026.09.23.1', 'quissicutdeus/mica');
+    for (const part of result.split('\n\n')) {
+      if (/^(Owner|Author) /.test(part)) expect(part).toMatch(/x{500}$/);
+    }
+    expect(result).not.toMatch(/### [^\n]*\n\n(See the full entry|$)/);
+  });
+
+  it('opens the real file’s notes with what an owner has to do', () => {
+    const changelog = readFileSync(resolve(ROOT, 'CHANGELOG.md'), 'utf8');
+    const { body: open } = resolveSection('v2099.01.01.1', changelog);
+    const firstParagraphs = open.split('\n\n').slice(0, 2).join('\n\n');
+    expect(firstParagraphs.length).toBeGreaterThan(50);
+    expect(releaseNotesFor('v2099.01.01.1', changelog).startsWith(firstParagraphs)).toBe(true);
+  });
+});
+
 describe('releaseNotesFor', () => {
   it('emits the explicit "nothing for an owner" line when no entry applies', () => {
     const notes = releaseNotesFor('v2026.09.01.1', FIXTURE);

@@ -148,14 +148,36 @@ export function resolveSection(tag, changelogText) {
 }
 
 /**
- * Cut an over-long CHANGELOG entry down to `max` characters, at a `### ` subsection boundary
- * where the entry has one and a blank-line paragraph boundary otherwise — never mid-sentence.
+ * As much of `text` as fits in `budget` characters, cut between blank-line paragraphs: whole
+ * ones only, in order. A first paragraph that alone is over the budget is cut inside itself,
+ * since the alternative is nothing at all.
+ *
+ * @param {string} text
+ * @param {number} budget
+ * @returns {string}
+ */
+function fitParagraphs(text, budget) {
+  if (text.length <= budget) return text;
+  let kept = '';
+  for (const paragraph of text.split(/\n\n+/)) {
+    const candidate = kept ? `${kept}\n\n${paragraph}` : paragraph;
+    if (candidate.length > budget) break;
+    kept = candidate;
+  }
+  return kept || text.slice(0, Math.max(budget, 0));
+}
+
+/**
+ * Cut an over-long CHANGELOG entry down to `max` characters, at a blank-line paragraph
+ * boundary, from the end: the entry leads with `### Action required`, the part an owner reads a
+ * release for, so that is what is kept.
  *
  * `### For add-on authors` is treated specially: it is pulled out before the cut and
- * re-appended afterward whenever it still fits, even if earlier main-section content had to
- * be dropped to make room. It answers a different reader than the rest of the entry, and it
- * is reliably short, so losing it to a cut made room for prose earlier in the entry would
- * lose the one part an add-on author is actually looking for.
+ * re-appended afterward, even if earlier main-section content had to be dropped to make room.
+ * It answers a different reader than the rest of the entry, and losing it to a cut would lose
+ * the one part an add-on author is actually looking for. **It gets a quarter of the room at
+ * most**, cut the same way: it was reserved whole until 2026-12-26, when it had grown past `max`
+ * on its own, left the owner's part nothing, and the notes came out as a bare link.
  *
  * @param {string} body
  * @param {string} tag
@@ -168,37 +190,17 @@ export function capEntry(body, tag, repo, max = MAX_ENTRY_CHARS) {
 
   const ADDON_RE = /\n(### For add-on authors\b[\s\S]*?)(?=\n### |\n*$)/;
   const addonMatch = ADDON_RE.exec(body);
-  const addon = addonMatch ? addonMatch[1].trim() : null;
+  const addon = addonMatch ? fitParagraphs(addonMatch[1].trim(), Math.floor(max / 4)) : null;
   const main = addon ? body.slice(0, addonMatch.index).trimEnd() : body;
 
-  // Prefer cutting between "### " subsections; fall back to blank-line paragraphs when the
-  // entry (or the fixture driving a test) has no subsections at all.
-  const boundaryRe = /^### .*$/m.test(main) ? /\n(?=### )/ : /\n\n+/;
-  const units = main
-    .split(boundaryRe)
-    .map((u) => u.trim())
-    .filter(Boolean);
-
   const link = `See the full entry: https://github.com/${repo}/blob/${tag}/CHANGELOG.md`;
-  // Reserve room for the addon section up front, not just the link -- otherwise the main-
-  // content loop below fills right up to `max` and there is nothing left to append it to.
+  // Room for the addon section and the link comes off first, or the main content would fill
+  // right up to `max` and leave nowhere to put them.
   const reserved = link.length + 2 + (addon ? addon.length + 2 : 0);
-  const budget = max - reserved;
+  // A heading whose first paragraph did not fit says nothing on its own.
+  const kept = fitParagraphs(main, max - reserved).replace(/\n\n### [^\n]*$/, '');
 
-  let kept = '';
-  for (const unit of units) {
-    const candidate = kept ? `${kept}\n\n${unit}` : unit;
-    if (candidate.length > budget) break;
-    kept = candidate;
-  }
-  // Only reachable if a single subsection alone busts the budget -- still never over `max`.
-  if (kept.length === 0) kept = units[0].slice(0, Math.max(budget, 0));
-
-  let result = `${kept}\n\n${link}`;
-  if (addon && result.length + 2 + addon.length <= max) {
-    result = `${result}\n\n${addon}`;
-  }
-  return result;
+  return [kept, link, addon].filter(Boolean).join('\n\n');
 }
 
 /**
