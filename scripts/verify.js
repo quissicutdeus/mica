@@ -33,7 +33,7 @@ import { gateEnv, gateEnvNotice } from './lib/gate-env.js';
  *   pnpm verify --quick   skips e2e only — what pre-push runs
  *   pnpm verify --bail    stop at the first failing gate
  *   pnpm verify --force   ignore the cache and run every gate cold
- *   pnpm verify --migrations   also run test:migrations (~5 min, opt-in)
+ *   pnpm verify --migrations   also run test:migrations (~40s, opt-in)
  *   pnpm verify --no-db   drop the real-MariaDB gates, for CI's `verify` job only
  */
 
@@ -60,7 +60,7 @@ const NO_CONTAINER = process.argv.includes('--no-container');
  *
  * They run whenever a database can be had -- Docker answering, or `MICA_DB_*` named -- and
  * when it cannot, the summary prints them as NOT RUN with the reason, in colour, under a
- * line saying so. They never read as passed. `--migrations` adds the ~5 minute migration
+ * line saying so. They never read as passed. `--migrations` adds the ~40 second migration
  * replay; without it that gate is listed as NOT RUN with the reminder, not dropped.
  *
  * `--no-db` is the `--no-container` of this family: CI's `verify` job passes it because its

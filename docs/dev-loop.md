@@ -210,7 +210,7 @@ that CI will run it. It is never omitted and never ticked: a gate that stays
 silent when it cannot run reads as green, which is the failure this exists to
 prevent. If you changed `server/` and saw NOT RUN, you have not run those gates.
 
-`test:migrations` costs ~300s on a warm image and pulls `mariadb:11`, so it is
+`test:migrations` costs ~40s on a warm image and pulls `mariadb:11`, so it is
 opt-in: `pnpm verify --migrations` runs it, and without the flag it is listed as
 NOT RUN with that reminder. Run it when you touched `server/migrations/` or
 anything a migration reads.

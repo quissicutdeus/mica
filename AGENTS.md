@@ -519,8 +519,8 @@ It runs, in order: a `generate-barrels` prerequisite, then `locales`,
 `test:unit`, `test:schema`, `test:endpoints`, `test:e2e`, `build:nocheck`,
 `pack:resource`, `deadcode`. The two database gates need Docker (or
 `MICA_DB_*`); without either they print **NOT RUN**, which is not a pass.
-`--migrations` adds `test:migrations` (~5 min); `--no-db` drops all three, for
-CI rather than for you. [`docs/dev-loop.md`](docs/dev-loop.md) has the detail.
+`--migrations` adds `test:migrations` (~40s); `--no-db` drops all three, for CI
+rather than for you. [`docs/dev-loop.md`](docs/dev-loop.md) has the detail.
 `scripts/verify.js` is the source of truth for this order — read it before
 restating the list elsewhere, since it has grown twice without this file being
 updated to match.

@@ -157,6 +157,9 @@ const startContainer = () => {
     CONTAINER_LABEL,
     '--env',
     `MARIADB_ROOT_PASSWORD=${ROOT_PASSWORD}`,
+    // In memory, as CI's is: on a disk, nearly all of a run is waiting for each table to sync.
+    '--tmpfs',
+    '/var/lib/mysql:size=4g',
     '--publish',
     '127.0.0.1::3306',
     IMAGE

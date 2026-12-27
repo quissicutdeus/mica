@@ -23,9 +23,9 @@ export const DB_ENV_VARS = ['MICA_DB_HOST', 'MICA_DB_PORT', 'MICA_DB_USER', 'MIC
 
 /** Every real-database gate, in the order they run. `optIn` ones need `--migrations`. */
 export const DB_GATES = [
-  { name: 'schema', script: 'test:schema', seconds: 50 },
+  { name: 'schema', script: 'test:schema', seconds: 10 },
   { name: 'endpoints', script: 'test:endpoints', seconds: 10 },
-  { name: 'migrations', script: 'test:migrations', seconds: 300, optIn: true }
+  { name: 'migrations', script: 'test:migrations', seconds: 40, optIn: true }
 ];
 
 /**

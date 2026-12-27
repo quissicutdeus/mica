@@ -491,16 +491,26 @@ jobs:
         pnpm-version: [12]
     # MariaDB 11 service container, pinned by digest for reproducibility.
     # The digest can be found with: docker pull mariadb:11 && docker inspect mariadb:11 --format='{{index .RepoDigests 0}}'
+    #
+    # Its data is in memory (`--tmpfs`). These tests build hundreds of throwaway databases, and
+    # on tatooine's disk they spent 12 of this job's 12.5 minutes waiting for InnoDB to sync
+    # each table: about 45 seconds in memory. They fill 2 GB or so; the 4 GB cap makes a run
+    # that outgrows it fail as a full disk rather than take the host's memory.
+    #
+    # The health check goes over TCP because the image first starts a temporary server, on its
+    # socket only, to set the password. Asked over the socket every second, that one answers,
+    # and the steps would start while the real server is still two seconds away.
     services:
       mariadb:
         image: mariadb@sha256:2439dcd7d14010ecd1ff7a4e1c5abe8e208c34fe35290744deeeaac3569043c3
         env:
           MARIADB_ROOT_PASSWORD: mica-test
         options: >-
-          --health-cmd="mariadb-admin ping"
-          --health-interval=10s
+          --tmpfs /var/lib/mysql:size=4g
+          --health-cmd="mariadb-admin ping -h127.0.0.1"
+          --health-interval=1s
           --health-timeout=5s
-          --health-retries=5
+          --health-retries=60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -551,6 +561,7 @@ jobs:
     # Same carve-out as `verify` above, for the reason `schema` gives.
     if: github.event_name != 'pull_request' || github.head_ref != 'dev'
     # Host and port as `schema` explains: nothing published, so the two jobs cannot collide.
+    # Its database is in memory and checked over TCP for the reasons given there too.
     env:
       MICA_DB_HOST: mariadb
     strategy:
@@ -563,10 +574,11 @@ jobs:
         env:
           MARIADB_ROOT_PASSWORD: mica-test
         options: >-
-          --health-cmd="mariadb-admin ping"
-          --health-interval=10s
+          --tmpfs /var/lib/mysql:size=4g
+          --health-cmd="mariadb-admin ping -h127.0.0.1"
+          --health-interval=1s
           --health-timeout=5s
-          --health-retries=5
+          --health-retries=60
     steps:
       - name: Checkout
         uses: actions/checkout@v7

@@ -109,11 +109,16 @@ MICA_CALVER=$(date +%Y.%m.%d).1
 # The demo site. The build args are the ones compose.yaml passes; the VITE_MICA_* ones are left
 # out, so the Dockerfile's own empty defaults apply. Podman keeps no HEALTHCHECK in an OCI
 # image, so the unit states the probe itself.
+#
+# Only main's binary is packed. UPX takes 25 seconds of every deploy to save about 4 MB
+# (Dockerfile), which means nothing to a dev site that is rebuilt on every push.
+compress=1
+[ "$target" = main ] || compress=0
 podman build \
     --build-arg GIT_BRANCH="$target" \
     --build-arg GIT_SHA="$GIT_SHA" \
     --build-arg MICA_CALVER="$MICA_CALVER" \
-    --build-arg COMPRESS_BINARY=1 \
+    --build-arg COMPRESS_BINARY="$compress" \
     -t "localhost/mica-$target:local" \
     -f Dockerfile .
 

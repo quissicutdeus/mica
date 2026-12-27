@@ -29,6 +29,13 @@ HealthInterval=30s
 HealthTimeout=3s
 HealthStartPeriod=2s
 HealthRetries=3
+# Until the first pass, ask every second instead. The site loads its files before it listens, so
+# the check Podman makes at once usually just misses it, and every restart then sat out a whole
+# HealthInterval for the second. A site that is not up after these retries fails the restart.
+HealthStartupCmd=["/mica-serve","-health"]
+HealthStartupInterval=1s
+HealthStartupTimeout=3s
+HealthStartupRetries=60
 # `systemctl --user restart` waits for the probe to pass, and fails when it never does.
 Notify=healthy
 
