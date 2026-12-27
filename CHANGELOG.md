@@ -120,7 +120,9 @@ place that used to remove a row now hides it and keeps it stored as evidence:
   moves an old row to a new `expired` status.
 - **A character's deletion, the orphan sweep, a player's privacy delete and
   `micaseed clear`** move rows to a new `erased` status, hidden from everyone,
-  the owner included.
+  the owner included. Where another player's invoice or Marketplace sale names
+  the erased player, the row stays and the name is cleared (MICA-522), except on
+  an open invoice that still pays a player who only deleted their own data.
 - **A moderator's takedown is never moved.** A deleted character's phone number
   stays live too, so it is never issued again, while their phone, passcode and
   battery are erased with the rest (MICA-440): a new ESX character in that slot

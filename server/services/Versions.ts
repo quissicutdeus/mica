@@ -23,8 +23,12 @@ defineService({
     /** The row a version is of: a declared table's name, never a payload's. */
     source_table: { type: 'string', length: 64, notNull: true },
     source_id: { type: 'int', notNull: true },
-    /** Who made the edit that replaced it; null for the server or staff. */
-    edited_by: { type: 'string', citizenId: true },
+    /**
+     * Who made the edit that replaced it; null for the server or staff. Kept when that player is
+     * erased (MICA-522): this ledger is evidence only staff read, and a NULL here would say that
+     * the server or staff made the edit.
+     */
+    edited_by: { type: 'string', citizenId: true, onErase: 'keep' },
     reason: { type: 'enum', values: VERSION_REASONS, notNull: true },
     /**
      * `{"values": {...}, "context": {...}, "written_at": ...}`: the replaced values, the columns

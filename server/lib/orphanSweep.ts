@@ -17,7 +17,7 @@ import {
 import { traceOf } from './sqlErrors';
 import { eraseStrandedDependents } from './sweep/dependents';
 
-export { ownedTables, type OwnedTable } from './sweep/tables';
+export { namingColumns, ownedTables, type OwnedTable } from './sweep/tables';
 export { OWNER_OVERRIDE_CONVAR, type SkipReason } from './sweep/owner';
 export { orphanScope } from './sweep/scope';
 export { registerDependentRows } from './sweep/dependents';
@@ -69,7 +69,8 @@ export {
  * Which rows are a character's is still *derived*, and still keyed on the column called
  * `citizenid` rather than on anything that looks like one — `mica_reports.target_author` is a
  * citizenid too, deliberately never swept, because evidence has to outlive the character it
- * names.
+ * names. A column that names a second player never decides whose row it is; it says for itself
+ * whether that player's erase clears it (`onErase`, MICA-522).
  */
 
 /**
@@ -78,8 +79,8 @@ export {
  * file was always read in:
  *
  * - `sql.ts` — `identifier`, the check every interpolated name goes through.
- * - `tables.ts` — which tables are owned (`ownedTables`), and which can be erased
- *   (`hasStatus`).
+ * - `tables.ts` — which tables are owned (`ownedTables`), which can be erased (`hasStatus`),
+ *   and which columns name a second player (`namingColumns`).
  * - `owner.ts` — the owner table, confirmed usable or refused (`resolveOwner`), the
  *   `mica_orphan_owner_table` override, and the line said when a sweep is skipped.
  * - `scope.ts` — whose rows an erase is for: a named citizen, or every orphan.

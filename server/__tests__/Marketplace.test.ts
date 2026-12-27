@@ -835,7 +835,8 @@ describe('Marketplace service', () => {
           const [[sql, params]] = reopens();
           expect(String(sql)).toContain('`buyer_citizenid` = NULL');
           expect(String(sql)).toContain("`status` = 'sold'");
-          expect(String(sql)).toContain('`buyer_citizenid` = ?');
+          // Or no buyer: this claim's own, when the buyer was erased since (MICA-522).
+          expect(String(sql)).toContain('(`buyer_citizenid` = ? OR `buyer_citizenid` IS NULL)');
           expect(params).toEqual([1, BUYER]);
           expect(pushes.push).not.toHaveBeenCalled();
         });

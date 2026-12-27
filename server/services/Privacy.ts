@@ -230,7 +230,8 @@ export const EXPORT_EXCLUDED: ReadonlySet<string> = new Set([AUDIT_LOG_TABLE, VE
  *   row, spelled out because an `UPDATE` cannot read its own table through a subquery.
  * - `mica_invoices`, the open ones: a bill somebody else issued to the player and they have
  *   not paid. Deleting it would be walking away from the debt. A paid, declined or expired
- *   invoice is the player's history and goes.
+ *   invoice is the player's history and goes. The same exception keeps the player named as payee
+ *   on somebody else's open invoice (MICA-522): they are still owed it.
  * - `mica_devices`, `mica_phone_numbers`, `mica_battery`, `mica_lockscreen`, whole: the
  *   device's identity and state, not the player's content. Deleting them under a live session
  *   desyncs it — the number registry and the lock keep the old row, and a number could be

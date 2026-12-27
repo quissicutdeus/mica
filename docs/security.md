@@ -1056,6 +1056,17 @@ What a purge leaves as it is:
 - **A table with no `status`.** A purge skips it, since there is nothing to
   move. The rows below used to be this case and no longer are.
 
+**A row that is somebody else's but names the erased player** stays, and the
+name comes off it (MICA-522): `mica_invoices.payee` and
+`mica_marketplace.buyer_citizenid` are set to `NULL` in every purge, whatever
+the row's status. An open invoice that pays them keeps its payee through their
+own delete, since they are still owed the money; the next delete after it
+settles, or their character's deletion, clears it. Two columns are kept on
+purpose, as evidence only staff read: `mica_reports.target_author`, who a report
+is about, and `mica_versions.edited_by`, where `NULL` would claim that staff or
+the server made the edit. A column that names a second player declares which it
+is (`onErase`), and `defineService` refuses one that does not.
+
 Nothing cascades, because an `UPDATE` reaches no other row, and the cascade-safe
 plan that kept a parent while another player's row hung off it is gone. What a
 cascade used to take is now named instead (below). A purge is also no longer
@@ -1417,24 +1428,24 @@ by this list until someone re-weighs it.
   staff have taken down (`status = 'moderated'`) is kept as the evidence it is,
   and each takedown holding one has its record moved to `erased`, so a reopen
   restores it as erased rather than handing the content back. It never touches
-  another player's rows, because an `UPDATE` by owner reaches only the player's
-  own, and it keeps the accountability records: the audit ledger (a staff member
-  could otherwise erase their own moderation record), reports still pending
-  review (hiding one would release the hold on what it names), unpaid invoices
-  someone else issued, and the import ledger (without it a re-run of
-  `micaimport` restores what was erased); and, live, the device's own phone,
-  number, battery and lock, which an erase while the player is online would
-  desync. The reply counts what was kept. Deleting the character erases the rest
-  of those too, but keeps the character's pending reports, audit rows and device
-  rows. The export withholds credential columns (the lock-screen passcode hash
-  and salt), columns naming another player (a report's target and preview, an
-  invoice's payee, a conversation's other party), rows an erase hid, and the
-  audit ledger, whose rows carry what admins read of other players, plus the
-  blind-index and `seal_key` columns, which are lookup and sealing machinery and
-  not the player's data; media bytes become their size, the plaintext size even
-  when the photo is sealed (`plaintextBytesSql`), not the length of the stored
-  ciphertext. Each owned table's exported columns are pinned by a test, so
-  exposing a new column is a decision, not a default. Both actions are
+  another player's content: on a row that is somebody else's it only clears the
+  player's own citizenid (MICA-522). And it keeps the accountability records:
+  the audit ledger (a staff member could otherwise erase their own moderation
+  record), reports still pending review (hiding one would release the hold on
+  what it names), unpaid invoices someone else issued, and the import ledger
+  (without it a re-run of `micaimport` restores what was erased); and, live, the
+  device's own phone, number, battery and lock, which an erase while the player
+  is online would desync. The reply counts what was kept. Deleting the character
+  erases the rest of those too, but keeps the character's pending reports, audit
+  rows and device rows. The export withholds credential columns (the lock-screen
+  passcode hash and salt), columns naming another player (a report's target and
+  preview, an invoice's payee, a conversation's other party), rows an erase hid,
+  and the audit ledger, whose rows carry what admins read of other players, plus
+  the blind-index and `seal_key` columns, which are lookup and sealing machinery
+  and not the player's data; media bytes become their size, the plaintext size
+  even when the photo is sealed (`plaintextBytesSql`), not the length of the
+  stored ciphertext. Each owned table's exported columns are pinned by a test,
+  so exposing a new column is a decision, not a default. Both actions are
   audit-logged with counts and no content, and an export is never posted to the
   staff Discord. The rate limits (a few exports a minute, one completed delete
   an hour) are in memory, so a resource restart resets them.

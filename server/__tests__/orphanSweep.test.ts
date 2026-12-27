@@ -1334,6 +1334,107 @@ describe('what an erase leaves (MICA-428)', () => {
   });
 });
 
+/**
+ * MICA-522: the citizenid on a row that is somebody else's. `test-schema.js` proves what these
+ * statements do to real rows; this is what they are, and when none is issued.
+ */
+describe('a player named on another player’s row', () => {
+  const CLEARS = /^UPDATE `(\w+)` SET `(\w+)` = NULL/;
+  /** Every read of rows to clear, by table; the first page of each answers `first`. */
+  const answering = (first: Record<string, number[]> = {}) => {
+    dbMock.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      const table = /FROM `(\w+)` WHERE .*IS NOT NULL/.exec(sql)?.[1];
+      if (table) return params.at(-1) === 0 ? (first[table] ?? []).map((id) => ({ id })) : [];
+      return sql.startsWith('SELECT') ? [] : { affectedRows: 0 };
+    });
+    dbMock.scalar.mockResolvedValue(0);
+  };
+  const calls = (match: RegExp): [string, unknown[]][] =>
+    dbMock.query.mock.calls
+      .map((c: any[]): [string, unknown[]] => [String(c[0]), c[1]])
+      .filter(([sql]: [string, unknown[]]) => match.test(sql));
+
+  it('is cleared by id, asking again that the row names them, and not as an edit', async () => {
+    answering({ mica_marketplace: [7, 9] });
+    const { failures } = await purgeOwnedRows('CID_Z');
+
+    expect(failures).toEqual([]);
+    expect(calls(CLEARS)).toEqual([
+      [
+        'UPDATE `mica_marketplace` SET `buyer_citizenid` = NULL, `updated_at` = `updated_at` ' +
+          'WHERE `mica_marketplace`.`id` IN (?, ?) AND `mica_marketplace`.`buyer_citizenid` = ? ' +
+          'AND `mica_marketplace`.`buyer_citizenid` IS NOT NULL',
+        [7, 9, 'CID_Z']
+      ]
+    ]);
+  });
+
+  it('is read for every clear column and no keep one', async () => {
+    answering();
+    await purgeOwnedRows('CID_Z');
+    const read = calls(/IS NOT NULL/).map(([sql]) => /`(\w+)`\.`(\w+)` = \?/.exec(sql)!.slice(1));
+    expect(read.toSorted()).toEqual([
+      ['mica_invoices', 'payee'],
+      ['mica_marketplace', 'buyer_citizenid']
+    ]);
+  });
+
+  it('goes on to the next page while one comes back full', async () => {
+    const full = Array.from({ length: 500 }, (_, i) => i + 1);
+    answering({ mica_invoices: full });
+    await purgeOwnedRows('CID_Z');
+    const pages = calls(/FROM `mica_invoices` WHERE .*IS NOT NULL/);
+    expect(pages.map(([, params]) => params.at(-1))).toEqual([0, 500]);
+  });
+
+  it('keeps an open invoice that pays them at their own delete, counted as kept', async () => {
+    answering({ mica_invoices: [3] });
+    dbMock.scalar.mockImplementation(async (sql: string) =>
+      sql.includes('`mica_invoices`.`payee` = ?') ? 4 : 0
+    );
+    const { kept } = await purgeOwnedRows('CID_Z', { except: SELF_SERVICE_EXCEPT });
+    expect(kept).toBe(4);
+    expect(calls(CLEARS)[0][0]).toContain("AND NOT (`mica_invoices`.`status` = 'active')");
+  });
+
+  it('is left by a purge narrowed to another table, and by a wholly excepted one', async () => {
+    answering({ mica_invoices: [3], mica_marketplace: [7] });
+    await purgeOwnedRows('CID_Z', { only: [{ table: 'mica_media', column: 'citizenid' }] });
+    expect(calls(/IS NOT NULL/)).toEqual([]);
+
+    await purgeOwnedRows('CID_Z', {
+      except: [{ table: 'mica_invoices' }, { table: 'mica_marketplace' }]
+    });
+    expect(calls(/IS NOT NULL/)).toEqual([]);
+  });
+
+  it('fails the table when it cannot be cleared, once, and still clears the other', async () => {
+    answering({ mica_marketplace: [7] });
+    const answer = dbMock.query.getMockImplementation()!;
+    dbMock.query.mockImplementation(async (sql: string, params: unknown[]) => {
+      if (sql.includes('`mica_invoices`')) throw new Error('gone');
+      return answer(sql, params);
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { failures } = await purgeOwnedRows('CID_Z');
+      expect(failures.map(({ table }) => table)).toEqual(['mica_invoices']);
+      expect(errors).toHaveBeenCalledTimes(2);
+      expect(calls(CLEARS)).toHaveLength(1);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('asks the orphan sweep’s question of that column, and never of a row naming nobody', async () => {
+    healthyServer();
+    await sweepOrphanedRows();
+    const [[sql]] = calls(/FROM `mica_marketplace` WHERE .*IS NOT NULL/);
+    expect(sql).toMatch(/NOT EXISTS \(SELECT 1 FROM players ow WHERE .*buyer_citizenid/);
+    expect(sql).toContain('`mica_marketplace`.`buyer_citizenid` IS NOT NULL');
+  });
+});
+
 describe('the character-deleted hook', () => {
   it('is a local handler, never a net event a modified client could reach', () => {
     // §2.9. `onNet` would hand any player a one-argument erase of anybody else's phone

@@ -66,11 +66,11 @@ const RETENTION_CHECKS = 25;
 const EVIDENCE_CHECKS = 13;
 const LINE_CHECKS = 11;
 const HOSTED_CHECKS = 15;
-const PRIVACY_CHECKS = 13;
+const PRIVACY_CHECKS = 16;
 const CASCADE_CHECKS = 16;
-/** MICA-300: the seeded schema's one and ten, on each shape; the sweep adds two more. */
-const HOOK_CHECKS = 11;
-const SWEEP_CHECKS = 13;
+/** MICA-300: the seeded schema's one and eleven, on each shape; the sweep adds two more. */
+const HOOK_CHECKS = 12;
+const SWEEP_CHECKS = 14;
 /** MICA-300: the media-only hook, the seeded schema's one and five, on each shape. */
 const MEDIA_HOOK_CHECKS = 6;
 /** MICA-165: the content backfill and a keyed import, the seeded schema's one and ten. */
@@ -1862,6 +1862,60 @@ const runHostedVariant = async ({ connection, schemaFile, hasPlayers, modules })
 /* ------------------------------------------------ export and delete (MICA-168) */
 
 /**
+ * MICA-522: rows that name `A` and are not A's, seeded so what an erase of A does to each can be
+ * read back. B's invoices 900 (open) and 901 (paid) pay A, and A's own 902 pays B. B's listings
+ * 910 (sold) and 911 (taken down since) were bought by A, 912 by nobody. B's
+ * old report 920 is about A, and A made the edit in B's version 930.
+ */
+const seedNamingRows = async ({ q, A, B }) => {
+  await q(
+    `INSERT INTO mica_invoices (id, citizenid, from_label, amount, resource, expires_at, status, payee, updated_at)
+     VALUES (900, ?, 'x', 5, 'r', 1, 'active', ?, '2020-01-01 00:00:00'),
+            (901, ?, 'x', 5, 'r', 1, 'paid', ?, '2020-01-01 00:00:00'),
+            (902, ?, 'x', 5, 'r', 1, 'paid', ?, '2020-01-01 00:00:00')`,
+    [B, A, B, A, A, B]
+  );
+  await q(
+    `INSERT INTO mica_marketplace (id, citizenid, title, price, description, status, buyer_citizenid, updated_at)
+     VALUES (910, ?, 't', 5, 'd', 'sold', ?, '2020-01-01 00:00:00'),
+            (911, ?, 't', 5, 'd', 'moderated', ?, '2020-01-01 00:00:00'),
+            (912, ?, 't', 5, 'd', 'active', NULL, '2020-01-01 00:00:00')`,
+    [B, A, B, A, B]
+  );
+  await q(
+    `INSERT INTO mica_reports (id, citizenid, target_table, target_id, target_author, resolution, status)
+     VALUES (920, ?, 'mica_notes', 9999, ?, 'dismissed', 'deleted')`,
+    [B, A]
+  );
+  await q(
+    `INSERT INTO mica_versions (id, citizenid, source_table, source_id, edited_by, reason, snapshot, op_key)
+     VALUES (930, ?, 'mica_messages_conversations', 9999, ?, 'edit', '{"values":{}}', 'naming')`,
+    [B, A]
+  );
+};
+
+/** Who each seeded row names, its status, and whether the erase left `updated_at` alone. */
+const namingRows = async ({ q, A, B }) => {
+  const who = (id) => (id === A ? 'A' : id === B ? 'B' : id);
+  const read = async (table, column, ids) =>
+    (
+      await q(
+        `SELECT id, status, ${column} AS named, updated_at = '2020-01-01 00:00:00' AS pinned
+           FROM ${table} WHERE id IN (?) ORDER BY id`,
+        [ids]
+      )
+    ).map((r) => `${r.id} ${r.status} ${who(r.named)}${Number(r.pinned) ? '' : ' touched'}`);
+  return {
+    invoices: await read('mica_invoices', 'payee', [900, 901, 902]),
+    listings: await read('mica_marketplace', 'buyer_citizenid', [910, 911, 912]),
+    evidence: [
+      who((await q('SELECT target_author AS n FROM mica_reports WHERE id = 920'))[0].n),
+      who((await q('SELECT edited_by AS n FROM mica_versions WHERE id = 930'))[0].n)
+    ]
+  };
+};
+
+/**
  * A player's export and delete against a real engine, on each framework shape.
  *
  * The unit suite asserts the export's SQL as text. What only MariaDB can say is that every
@@ -2015,11 +2069,30 @@ const runPrivacyVariant = async ({ connection, schemaFile, hasPlayers, privacy }
     "INSERT INTO mica_reports (citizenid, target_table, target_id) VALUES (?, 'mica_media', 20)",
     [B]
   );
+  await seedNamingRows({ q, A, B });
+  check(
+    `${label}: six rows of B's name A before the delete (MICA-522)`,
+    await namingRows({ q, A, B }),
+    {
+      invoices: ['900 active A', '901 paid A', '902 paid B'],
+      listings: ['910 sold A', '911 moderated A', '912 active null'],
+      evidence: ['A', 'A']
+    }
+  );
   const purged = await privacy.selfServicePurge(A);
   check(
-    `${label}: the delete ran everywhere, and counted the report and invoice it left live`,
+    `${label}: the delete ran everywhere, and counted the report and the two invoices it left live`,
     [purged.failures.map((f) => `${f.table}: ${f.error?.message ?? f.error}`), purged.kept],
-    [[], 2]
+    [[], 3]
+  );
+  check(
+    `${label}: A's name is off B's rows, but the open invoice that still pays A and the evidence (MICA-522)`,
+    await namingRows({ q, A, B }),
+    {
+      invoices: ['900 active A', '901 paid null', '902 erased B'],
+      listings: ['910 sold null', '911 moderated null', '912 active null'],
+      evidence: ['A', 'A']
+    }
   );
   check(
     `${label}: every photo and note of A's is kept, erased, the reported one too; B's untouched`,
@@ -2053,6 +2126,11 @@ const runPrivacyVariant = async ({ connection, schemaFile, hasPlayers, privacy }
       (await q('SELECT COUNT(*) AS n FROM mica_reports WHERE citizenid = ?', [A]))[0].n
     ],
     [0, [1, [], [], 0, 0], ['20 erased', '21 erased'], 2]
+  );
+  check(
+    `${label}: and with no exception the open invoice stops naming A too (MICA-522)`,
+    (await namingRows({ q, A, B })).invoices,
+    ['900 active null', '901 paid null', '902 erased B']
   );
 };
 
@@ -2645,6 +2723,7 @@ const runCharacterDeletedVariant = async ({
     [A, 'f'.repeat(64), 'e'.repeat(32)]
   );
   await q("INSERT INTO mica_devices (citizenid, device_id) VALUES (?, 'pa')", [A]);
+  await seedNamingRows({ q, A, B });
 
   const rowsOf = async (owner) => {
     let total = 0;
@@ -2742,6 +2821,15 @@ const runCharacterDeletedVariant = async ({
       `${label}: it ran and nothing failed`,
       lines.filter((line) => /failed/.test(line)),
       []
+    );
+    check(
+      `${label}: A's name is off every row of B's but the evidence, and B's own name stays (MICA-522)`,
+      await namingRows({ q, A, B }),
+      {
+        invoices: ['900 active null', '901 paid null', '902 erased B'],
+        listings: ['910 sold null', '911 moderated null', '912 active null'],
+        evidence: ['A', 'A']
+      }
     );
     check(
       `${label}: every row of B's stays live, B's reports included`,

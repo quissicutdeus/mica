@@ -69,6 +69,8 @@ const EXCEPTIONS: Record<string, string> = {
     'The declared preview column (text) and its seal scope (`contextColumns`): no time.',
   "server/lib/sweep/purge.ts :: `${identifier(owned.table, 'an erased table')}`.`id` AS `id`":
     'The table name is interpolated; the column read is `id`.',
+  "server/lib/sweep/purge.ts :: `${identifier(table, 'a table naming a player')}`.`id` AS `id`":
+    'The table name is interpolated; the column read is `id`.',
   'server/lib/sweep/purge.ts :: `${owned.table}`.`id` AS `id`':
     'The table name is interpolated; the column read is `id`.',
   "server/lib/versions.ts :: ${row}.${q('id')}":

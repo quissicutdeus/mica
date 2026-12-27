@@ -81,9 +81,16 @@ export const marketplace = defineService<Listing, typeof marketplaceContract>({
      *
      * Another player's citizenid on the seller's row, so it leaves the server in no reply:
      * `private` keeps it out of the feed and search projections, `mine` names its columns
-     * without it, and the privacy export withholds it as a citizenid column.
+     * without it, and the privacy export withholds it as a citizenid column. Cleared when the
+     * buyer is erased (MICA-522): the sale stays on the seller's row, and who bought it does not.
      */
-    buyer_citizenid: { type: 'string', citizenId: true, private: true, clientWritable: false }
+    buyer_citizenid: {
+      type: 'string',
+      citizenId: true,
+      onErase: 'clear',
+      private: true,
+      clientWritable: false
+    }
   },
   indexes: [{ name: 'buyer_citizenid', columns: ['buyer_citizenid'] }],
   /**
@@ -532,6 +539,8 @@ const claimForBuyer = async (id: number, buyer: string, price: number): Promise<
 /**
  * Hand a claimed listing back when the money did not move. Only this buyer's own claim, and
  * only while it is still `sold` under that buyer: a moderator's takedown in between is kept.
+ * A NULL buyer is that same claim, its buyer erased since (MICA-522): this call claimed the row,
+ * and nothing else can take it while it is `sold`.
  * Logged rather than thrown if it fails, because the buyer's answer is the refusal either way,
  * and a listing left `sold` with a buyer who paid nothing needs a human to see it.
  */
@@ -539,7 +548,7 @@ const reopenClaim = async (id: number, buyer: string): Promise<void> => {
   try {
     await Database.update(
       "UPDATE `mica_marketplace` SET `status` = 'active', `buyer_citizenid` = NULL " +
-        "WHERE `id` = ? AND `status` = 'sold' AND `buyer_citizenid` = ?",
+        "WHERE `id` = ? AND `status` = 'sold' AND (`buyer_citizenid` = ? OR `buyer_citizenid` IS NULL)",
       [id, buyer]
     );
   } catch (error) {

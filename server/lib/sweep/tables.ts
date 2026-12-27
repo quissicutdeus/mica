@@ -69,6 +69,34 @@ export const ownedTables = (): OwnedTable[] => {
   return out;
 };
 
+/** A column that names a player on a row they do not own, and what erasing them does to it. */
+export interface NamingColumn {
+  table: string;
+  column: string;
+  onErase: 'clear' | 'keep';
+}
+
+/**
+ * Every column that names a second player (MICA-522): a `citizenId` column that is neither the
+ * owner's own nor a generated copy of it. Derived, for the reason `ownedTables` gives, and each
+ * one has an `onErase` because `defineService` refuses it without. Computed on call, as there.
+ */
+export const namingColumns = (): NamingColumn[] => {
+  const out: NamingColumn[] = [];
+  const add = (table: string, column: string, def: ColumnDef): void => {
+    if (def.onErase !== undefined) out.push({ table, column, onErase: def.onErase });
+  };
+  for (const service of declaredServices) {
+    for (const { name, def } of service.fields) add(service.table, name, def);
+    for (const child of service.childTables) {
+      for (const [column, spec] of Object.entries(child.columns)) {
+        add(child.name, column, asColumnDef(spec));
+      }
+    }
+  }
+  return out;
+};
+
 /**
  * Whether `table` has a `status` column a purge can move (MICA-428). Every declared primary
  * table does; a child table only when it declares one (MICA-429 gave the last ones that a

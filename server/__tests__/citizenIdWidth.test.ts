@@ -13,6 +13,7 @@ import { resolveAppSchema, buildRepository, declaredServices } from '../lib/defi
 import { toCreateTableSql, toChildTableSql, expectedShape } from '../lib/schemaSql';
 import { planAppMigration, isNoop, type LiveTable } from '../lib/migrate';
 import { setOwnerTableResolver } from '../lib/ownerWidth';
+import { namingColumns, ownedTables } from '../lib/orphanSweep';
 import { migration } from '../migrations/0004_citizenid_widens_on_esx';
 import '../services/index';
 
@@ -53,10 +54,98 @@ describe('declaring a citizenId column', () => {
   });
 });
 
+/**
+ * MICA-522: a column naming a second player says what erasing that player does to it, or it is
+ * not declared at all. This refusal is what stops a new one from being forgotten.
+ */
+describe('a citizenId column that names a second player', () => {
+  const declare = (def: object) =>
+    resolveAppSchema({
+      id: 'cidnames',
+      schema: { payee: { type: 'string', citizenId: true, ...def } }
+    });
+  const declareChild = (columns: Record<string, any>) =>
+    resolveAppSchema({
+      id: 'cidnames',
+      schema: { x: 'text' },
+      childTables: [{ name: 'mica_cidnames_rows', columns }]
+    });
+
+  it('is refused without onErase, on a primary table and on a child table', () => {
+    expect(() => declare({})).toThrow(/'payee' names a second player.*onErase/);
+    expect(() => declareChild({ friend: { type: 'string', citizenId: true } })).toThrow(
+      /column 'friend' names a second player.*onErase/
+    );
+    expect(() => declare({ onErase: 'clear' })).not.toThrow();
+    expect(() => declare({ onErase: 'keep' })).not.toThrow();
+  });
+
+  it('is refused when clearing it would set NULL in a notNull column', () => {
+    expect(() => declare({ onErase: 'clear', notNull: true })).toThrow(/clearing sets NULL/);
+    expect(() => declare({ onErase: 'keep', notNull: true })).not.toThrow();
+  });
+
+  it('is not the owner column, a generated copy of it, or a column with no citizenid in it', () => {
+    const owner = { type: 'string', citizenId: true };
+    const copy = { ...owner, generatedAs: 'CASE WHEN `x` = 1 THEN `citizenid` ELSE NULL END' };
+    expect(() => declareChild({ citizenid: owner, live_citizen: copy })).not.toThrow();
+    for (const columns of [
+      { citizenid: { ...owner, onErase: 'clear' } },
+      { live_citizen: { ...copy, onErase: 'clear' } },
+      { label: { type: 'string', length: 20, onErase: 'clear' } }
+    ]) {
+      expect(() => declareChild(columns)).toThrow(/declares 'onErase'/);
+    }
+  });
+
+  it('is each of these today, on a table every purge covers', () => {
+    expect(
+      namingColumns()
+        .map(({ table, column, onErase }) => `${table}.${column} ${onErase}`)
+        .toSorted()
+    ).toEqual([
+      'mica_invoices.payee clear',
+      'mica_marketplace.buyer_citizenid clear',
+      'mica_reports.target_author keep',
+      'mica_versions.edited_by keep'
+    ]);
+    const owned = ownedTables().map(({ table }) => table);
+    expect(namingColumns().filter(({ table }) => !owned.includes(table))).toEqual([]);
+  });
+
+  /**
+   * The refusal above only sees a column flagged `citizenId`. One that holds a citizenid and is
+   * declared as a plain string would slip past it, so a name that says so has to be flagged.
+   */
+  it('is flagged citizenId wherever its name says it holds one', () => {
+    const plain: string[] = [];
+    let named = 0;
+    for (const service of declaredServices) {
+      const columns: [string, string, any][] = [
+        ...service.fields.map(({ name, def }): [string, string, any] => [service.table, name, def]),
+        ...service.childTables.flatMap((child) =>
+          Object.entries(child.columns).map(([name, def]): [string, string, any] => [
+            child.name,
+            name,
+            def
+          ])
+        )
+      ];
+      for (const [table, name, def] of columns) {
+        if (!/citizen/.test(name)) continue;
+        named += 1;
+        if (def.citizenId !== true) plain.push(`${table}.${name}`);
+      }
+    }
+    expect(named).toBeGreaterThan(5);
+    expect(plain).toEqual([]);
+  });
+});
+
 describe('rendering the width for each file', () => {
   const resolved = resolveAppSchema({
     id: 'cidfile',
-    schema: { payee: { type: 'string', citizenId: true } }
+    schema: { payee: { type: 'string', citizenId: true, onErase: 'clear' } }
   });
 
   it('is 50 in mica.sql and 60 in mica.esx.sql, for the implicit column and a declared one', () => {
@@ -91,7 +180,10 @@ describe('rendering the width for each file', () => {
 
 describe('the write guard reads this server', () => {
   const repo = buildRepository(
-    resolveAppSchema({ id: 'cidguard', schema: { payee: { type: 'string', citizenId: true } } })
+    resolveAppSchema({
+      id: 'cidguard',
+      schema: { payee: { type: 'string', citizenId: true, onErase: 'clear' } }
+    })
   );
 
   it('holds 50 on qb', () => {

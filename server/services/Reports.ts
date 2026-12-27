@@ -342,7 +342,9 @@ export const reports = defineService<Report, typeof reportsContract>({
     // the content has gone. A copy of a message or a DM, so sealed like them (MICA-165), bound
     // to the reporter and the target; the column is as wide as 300 characters' sealed form.
     target_preview: { type: 'string', length: 300, encrypted: true },
-    target_author: { type: 'string', citizenId: true },
+    // Kept when that player is erased (MICA-522): the report is evidence about them, and it has to
+    // outlive the character it names.
+    target_author: { type: 'string', citizenId: true, onErase: 'keep' },
     // The status the takedown replaced, which a reopen puts back rather than `active`
     // (MICA-386). Server-written, read off the reported row; null on a report moderated before
     // MICA-386, or when the row was already gone. Read only while the report is `actioned`.

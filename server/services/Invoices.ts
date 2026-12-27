@@ -60,7 +60,9 @@ export const invoices = defineService<InvoiceRow, typeof invoicesContract>({
     amount: { type: 'int', notNull: true, clientWritable: false },
     memo: { type: 'string', length: 140, clientWritable: false, encrypted: true },
     society: { type: 'string', length: 64, clientWritable: false },
-    payee: { type: 'string', citizenId: true, clientWritable: false },
+    // Cleared when the payee is erased (MICA-522), but not on an open invoice at their own delete:
+    // `SELF_SERVICE_EXCEPT` keeps those, since they are still owed the money.
+    payee: { type: 'string', citizenId: true, onErase: 'clear', clientWritable: false },
     resource: { type: 'string', length: 64, notNull: true, clientWritable: false },
     // Epoch seconds rather than `timestamp`, so `expires_at <= ?` compares against a number
     // this process produced and a nullable `paid_at` needs no per-server default rule.
@@ -284,7 +286,8 @@ const settle = async (invoice: InvoiceRow, payer: string): Promise<PaymentOutcom
   if (invoice.payee) {
     return await transfer({ from: payer, to: invoice.payee, amount, account: 'bank', reason });
   }
-  // Refused at creation, so unreachable; answered rather than assumed.
+  // An invoice that names neither is refused at creation, so this one's payee was erased since
+  // (MICA-522). Nobody is there to be paid, the answer it gave while it still named them.
   return { ok: false, reason: 'recipient_offline' };
 };
 

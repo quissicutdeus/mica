@@ -192,9 +192,12 @@ DDL.
   throws), and `schemaSql` renders it at the owner table's width: 50 in
   `mica.sql`, 60 in `mica.esx.sql`. The write guard and the schema planner read
   the width from the detected framework (`server/lib/ownerWidth.ts`) and accept
-  either while it is unknown. Participant keys on conversations hold phone ids
-  and line keys, not citizenids, and keep their own 50
-  (`PARTICIPANT_KEY_MAX_LENGTH`).
+  either while it is unknown. One that names a **second** player, an invoice's
+  payee or a listing's buyer, must also say what erasing that player does to it
+  (MICA-522), or `defineService` throws: `onErase: 'clear'` sets it to NULL and
+  leaves the row, `onErase: 'keep'` is for evidence. Participant keys on
+  conversations hold phone ids and line keys, not citizenids, and keep their own
+  50 (`PARTICIPANT_KEY_MAX_LENGTH`).
 - **`app` names the one app this service belongs to (MICA-234), when no other
   app reaches it.** An owner who disables that app with `mica_disabled_apps`
   then has every event here refused too, custom and generic — not just hidden
@@ -823,7 +826,9 @@ is never issued again. Their phone, passcode and battery (`mica_devices`,
 the next character in a deleted character's slot has the same citizenid, and
 would otherwise inherit them. A table with no `status` is skipped. The rows that
 hang off an erased account or profile (follows, blocks, reactions, ears, swipes,
-matches) are erased with it, through `registerDependentRows`.
+matches) are erased with it, through `registerDependentRows`. A row that belongs
+to somebody else and only names the character stays, with the name cleared where
+its column is `onErase: 'clear'` (MICA-522).
 
 **A shared row stays while others are in it** (`registerSharedRows`, from
 `lib/orphanSweep.ts`). A service whose rows other players share through a

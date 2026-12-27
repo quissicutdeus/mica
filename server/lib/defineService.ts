@@ -241,6 +241,18 @@ export interface ColumnDef {
    */
   citizenId?: boolean;
   /**
+   * What an erase does to this column where it names the erased player on a row that is **not
+   * theirs** (MICA-522): an invoice's payee, a listing's buyer. The row is somebody else's record
+   * and stays; the purge that erases the player's own rows (`lib/sweep/purge.ts`) then either
+   *
+   * - `'clear'`: sets the column to NULL, so no row still holds their citizenid here; or
+   * - `'keep'`: leaves it, because the row is evidence of what that player did. State why.
+   *
+   * Required on every `citizenId` column but the owner's own `citizenid` and a generated copy of
+   * it: a column without an answer is refused at declaration, so a new one cannot be forgotten.
+   */
+  onErase?: 'clear' | 'keep';
+  /**
    * The values a client payload may write, when neither `enum` nor a length can say it — a
    * column whose domain is open-ended but still shaped, such as a ringtone that is a built-in
    * id or an owner sound's `owner:<stem>` (MICA-256). Checked by the generic write path after
@@ -302,12 +314,30 @@ export interface ColumnDef {
  * Refuse a `citizenId` column that also states a width or is not a string (MICA-289).
  * `where` names it for the message: a field, or a child table's column.
  */
-const assertCitizenIdColumn = (id: string, where: string, def: ColumnDef): void => {
+const assertCitizenIdColumn = (id: string, where: string, name: string, def: ColumnDef): void => {
+  const namesAnother = def.citizenId === true && name !== 'citizenid' && !def.generatedAs;
+  if (!namesAnother && def.onErase !== undefined) {
+    throw new Error(
+      `defineService('${id}'): ${where} declares 'onErase', which is only for a 'citizenId' ` +
+        "column naming a second player, not the row's owner or a generated copy of it."
+    );
+  }
   if (!def.citizenId) return;
   if (def.type !== 'string' || def.length !== undefined) {
     throw new Error(
       `defineService('${id}'): ${where} is 'citizenId', which sets its type and width. ` +
         "Declare it as { type: 'string', citizenId: true } with no 'length'."
+    );
+  }
+  if (namesAnother && def.onErase === undefined) {
+    throw new Error(
+      `defineService('${id}'): ${where} names a second player, so it must say what erasing that ` +
+        "player does to it: onErase: 'clear' (set to NULL) or 'keep' (evidence, with the reason)."
+    );
+  }
+  if (def.onErase === 'clear' && def.notNull) {
+    throw new Error(
+      `defineService('${id}'): ${where} is onErase: 'clear' and notNull, and clearing sets NULL.`
     );
   }
 };
@@ -1441,7 +1471,7 @@ export function resolveAppSchema(definition: ServiceDefinition): ResolvedService
           'generated copy of another column is compared as that column.'
       );
     }
-    assertCitizenIdColumn(id, `'${name}'`, def);
+    assertCitizenIdColumn(id, `'${name}'`, name, def);
     assertEncryptedColumn(id, name, def);
     fields.push({ name, def });
   }
@@ -1524,6 +1554,7 @@ export function resolveAppSchema(definition: ServiceDefinition): ResolvedService
       assertCitizenIdColumn(
         id,
         `child table '${child.name}' column '${column}'`,
+        column,
         normalizeColumn(spec)
       );
     }

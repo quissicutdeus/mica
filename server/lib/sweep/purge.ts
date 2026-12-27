@@ -8,7 +8,7 @@ import { ERASED } from '../statuses';
 import { identifier, type Clause } from './sql';
 import { dependentsOf, eraseDependentsOf } from './dependents';
 import { statusWritesMayRun } from '../statusWrites';
-import { hasStatus, hasUpdatedAt, type OwnedTable } from './tables';
+import { hasStatus, hasUpdatedAt, namingColumns, type OwnedTable } from './tables';
 import type { OwnerScope } from './scope';
 import { traceOf } from '../sqlErrors';
 
@@ -63,7 +63,9 @@ export interface PurgeResult {
   /**
    * Rows it left as they were: under a takedown (`moderated`), kept live by an exception — a
    * pending report the player filed, an invoice they owe — or a shared row other players are
-   * still in (`registerSharedRows`). Not counted for a table that failed.
+   * still in (`registerSharedRows`). Also another player's row that still names them because an
+   * exception keeps it: an open invoice that pays them (MICA-522). Not counted for a table that
+   * failed.
    */
   kept: number;
   failures: SweepFailure[];
@@ -214,6 +216,10 @@ const and = (...clauses: (Clause | null | undefined)[]): Clause => {
  * **A row that hangs off an erased one by id goes with it** (`registerDependentRows`): a
  * follow or a block off an erased account, a swipe off an erased profile. The database's own
  * cascade never fires, since nothing is deleted; this is the one that stands in for it.
+ *
+ * **And their name comes off other players' rows** (`onErase`, MICA-522): an invoice's payee, a
+ * listing's buyer. Those rows are not theirs and stay as they are, but the citizenid in them is
+ * set to NULL (`clearNames`).
  *
  * A status-less table is left alone: it has nothing to move.
  *
@@ -380,5 +386,80 @@ export const purgePlanned = async (
     }
   }
 
+  for (const { table, column, onErase } of namingColumns()) {
+    const exception = except.get(table);
+    if (onErase === 'keep' || !candidates.some((owned) => owned.table === table)) continue;
+    if (exception && exception.keep === undefined) continue;
+    try {
+      const name = `\`${identifier(table, 'a table naming a player')}\``;
+      kept += await clearNames(scope, table, column, exception?.keep?.(name));
+    } catch (error) {
+      if (failures.some((failure) => failure.table === table)) {
+        console.error(`[${scope.label}] clearing ${table}.${column} failed too:`, traceOf(error));
+      } else {
+        fail(table, error);
+      }
+    }
+  }
+
   return { erased, kept, failures, byTable };
+};
+
+/**
+ * Set `column` to NULL on every row of `table` where it names one of `scope`'s players, whoever
+ * owns the row and whatever its status, and answer how many rows `kept` left naming them.
+ *
+ * `kept` is the table's own exception, read the same way as for the player's own rows. The one it
+ * is for: a player's own delete keeps an open invoice they owe, and so also one that pays them —
+ * they still exist and are still owed it. A deleted character's purge has no such exception.
+ *
+ * The ids are read first and then written by id, a bounded page at a time. `payee` has no index,
+ * and an `UPDATE` that searched by it would lock every invoice there is; a plain read locks none.
+ * The `UPDATE` asks the whole question again, so a row that changed in between, or whose owner
+ * reappeared under the sweep, is not written. `IS NOT NULL` matters to the sweep: a NULL is in no
+ * owner table, so without it every row naming nobody would be found on every run.
+ */
+const clearNames = async (
+  scope: OwnerScope,
+  table: string,
+  column: string,
+  kept: Clause | undefined
+): Promise<number> => {
+  const name = `\`${identifier(table, 'a table naming a player')}\``;
+  const named = `${name}.\`${identifier(column, 'a column naming a player')}\``;
+  const pin = hasUpdatedAt(table) ? ', `updated_at` = `updated_at`' : '';
+  const names = and(scope.owns(name, column), { sql: `${named} IS NOT NULL`, params: [] });
+  const where = and(names, kept && { sql: `NOT (${kept.sql})`, params: kept.params });
+
+  let after = 0;
+  for (let page = 0; ; page++) {
+    if (page >= MAX_CHUNKS) {
+      throw new Error(
+        `stopped after ${MAX_CHUNKS * ERASE_CHUNK} rows; the rest are left for the next run.`
+      );
+    }
+    const ids = await selectIds(
+      `SELECT ${name}.\`id\` AS \`id\` FROM ${name} WHERE ${where.sql} ` +
+        `AND ${name}.\`id\` > ? ORDER BY ${name}.\`id\` LIMIT ${ERASE_CHUNK}`,
+      [...where.params, after]
+    );
+    if (ids.length > 0) {
+      await Database.query(
+        `UPDATE ${name} SET \`${column}\` = NULL${pin} ` +
+          `WHERE ${name}.\`id\` IN (${ids.map(() => '?').join(', ')}) AND ${where.sql}`,
+        [...ids, ...where.params]
+      );
+      after = Math.max(...ids);
+    }
+    if (ids.length < ERASE_CHUNK) break;
+    await yieldToServer();
+  }
+
+  if (!kept) return 0;
+  return Number(
+    (await Database.scalar<unknown>(
+      `SELECT COUNT(*) FROM ${name} WHERE ${names.sql} AND (${kept.sql})`,
+      [...names.params, ...kept.params]
+    )) ?? 0
+  );
 };
