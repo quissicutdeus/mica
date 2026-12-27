@@ -37,6 +37,9 @@ const recordAnimations = (page: Page) =>
 const animatedElements = (page: Page) =>
   page.evaluate(() => (window as unknown as { __animated: string[] }).__animated);
 
+// About the opening itself, so it plays (`support/test.ts`).
+test.use({ playOpening: true });
+
 test.describe('the phone slides up when it opens', () => {
   test('the frame flies in on first open rather than simply appearing', async ({ page }) => {
     await recordAnimations(page);

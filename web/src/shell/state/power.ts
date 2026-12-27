@@ -7,6 +7,7 @@ import { callStore } from '../../services/call';
 import { ALL_DEVICES, type DeviceId } from '@mica/shared/devices';
 import { deadByDevice } from './charge';
 import { reducedMotion } from './motion';
+import { OPEN_FLY_MS, STARTS_SETTLED } from './openMotion';
 import { openDevice } from './phoneOpen';
 import { shellReady } from './shellReady';
 
@@ -62,8 +63,6 @@ export interface PowerState {
   leaving?: true;
 }
 
-/** The frame's `transition:fly` in `PhoneFrame.svelte`; a boot's logo enters after it. */
-export const OPEN_FLY_MS = 500;
 /**
  * The boot's ceiling, from the logo's start (`delayMs` in) to the last frame, fade-out
  * included: what a boot lasted before it waited for readiness, so a signal that never
@@ -100,7 +99,7 @@ interface Inputs {
  * "session", which is how tests get one; `Shell.svelte` calls it once.
  */
 export function observePower(): () => void {
-  let sessionBooted = false;
+  let sessionBooted = STARTS_SETTLED;
   let wasDevice: DeviceId | null = null;
   let wasDead: Partial<Record<DeviceId, boolean>> = {};
   /** Devices that came back from dead while not on screen, so boot on their next open. */

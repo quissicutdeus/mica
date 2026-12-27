@@ -9,13 +9,13 @@ import { get } from 'svelte/store';
 import { charge, chargeOf } from './charge';
 import { setActiveDevice } from './device';
 import { setMotionPreference } from './motion';
+import { OPEN_FLY_MS } from './openMotion';
 import { openDevice } from './phoneOpen';
 import {
   BOOT_EXIT_MS,
   BOOT_IN_MS,
   BOOT_MIN_MS,
   BOOT_MS,
-  OPEN_FLY_MS,
   POWER_OFF_MS,
   observePower,
   powerState

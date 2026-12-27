@@ -81,6 +81,19 @@ None of these need the full suite:
 | Types, one target      | `pnpm typecheck:client` · `:server` · `:web`            |
 | Formatting             | `pnpm format`                                           |
 
+### What an e2e spec starts from
+
+The phone starts **already open**: no fly-in and no boot screen, which cost
+every page load over a second (`web/src/shell/state/openMotion.ts`). `page.goto`
+and `page.reload` return once the shell is listening, so an event sent on the
+next line arrives. A spec about the opening itself says so with
+`test.use({ playOpening: true })`, and then waits for whatever it needs.
+
+Nothing is traced as the suite runs. `pnpm test:e2e` runs whatever failed once
+more, only to record it, and the traces are in `web/playwright-report/traced`;
+that second run never changes the result. For a spec you are running yourself,
+set `E2E_TRACE=1`.
+
 ### When every e2e spec fails at once
 
 Since MICA-195, `web/e2e/support/test.ts` wraps Playwright's `test` for every

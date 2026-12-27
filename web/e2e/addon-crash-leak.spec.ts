@@ -38,7 +38,9 @@ import { seedHomeGrid } from './support/homeGrid';
 test.use({ allowNuiFailures: true });
 // Trace DOM snapshots inject into every frame and, under load, pin a crashed or evicted one in
 // Chromium 103 (MICA-469); keep the trace itself, drop the snapshots.
-test.use({ trace: { mode: 'retain-on-failure', snapshots: false, screenshots: true } });
+test.use({
+  trace: process.env.E2E_TRACE ? { mode: 'on', snapshots: false, screenshots: true } : 'off'
+});
 
 /** The add-on pool size, restated from `shell/state/navigation.ts` (MAX_RESIDENT_ADDONS). */
 const POOL = 3;

@@ -12,6 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   import { isBatteryDeadOf } from './state/charge';
   import { enableDragScroll } from '../lib/phone/dragScroll';
   import { frame } from './state/device';
+  import { OPEN_FLY_MS } from './state/openMotion';
   import VolumeHud from './VolumeHud.svelte';
   import NotificationShade from './NotificationShade.svelte';
   import ControlCenter from './ControlCenter.svelte';
@@ -64,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      gives too. `data-device-frame` is what `DragGhost` measures the zoom from, on either
      frame. -->
 <div
-  transition:fly|global={{ y: $frame.height + 150, duration: 500 }}
+  transition:fly|global={{ y: $frame.height + 150, duration: OPEN_FLY_MS }}
   data-testid="tablet-frame"
   data-device-frame="tablet"
   style="width: {$frame.width}px; height: {$frame.height}px;"

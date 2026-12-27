@@ -39,6 +39,9 @@ interface PaintLog {
   frames: number;
 }
 
+// About the opening itself, so it plays (`support/test.ts`).
+test.use({ playOpening: true });
+
 test.describe('boot paint order', () => {
   test('no frame shows the phone before the boot screen covers it', async ({ page }) => {
     await page.addInitScript(() => {

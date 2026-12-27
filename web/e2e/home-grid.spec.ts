@@ -152,8 +152,8 @@ test.describe('Home Grid drag-and-drop', () => {
     await expect(nameInput).toBeVisible();
     await nameInput.fill('Tools');
     // Blur, not Enter — the rename commits `onblur`, and there is no submit handler.
+    // Not Escape either, which closes the whole phone once the field has lost focus.
     await nameInput.press('Tab');
-    await page.keyboard.press('Escape');
 
     await expect(
       page.locator('[data-position="0"]').getByRole('button', { name: 'Tools' })

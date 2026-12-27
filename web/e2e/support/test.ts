@@ -1,4 +1,4 @@
-import { test as base, expect, type ConsoleMessage } from '@playwright/test';
+import { test as base, expect, type ConsoleMessage, type Page } from '@playwright/test';
 import { survivesNetworkChange } from './networkChange';
 
 export type { FrameLocator, Locator, Page } from '@playwright/test';
@@ -69,6 +69,14 @@ export interface NuiFixtureOptions {
    * `test.use({ allowNuiFailures: true })`, and it should say why beside that line.
    */
   allowNuiFailures: boolean;
+  /**
+   * Play the phone's fly-in, its slide away and its first boot, as a player sees them. `false` everywhere
+   * unless a spec is about one of them and sets `test.use({ playOpening: true })`: they are
+   * a second and a quarter a page load, spent before the first click can land
+   * (`src/shell/state/openMotion.ts`). It also has `page.goto` return on `load`, without
+   * waiting for the shell to be listening.
+   */
+  playOpening: boolean;
 }
 
 /** The console output `fetchNui.ts` and `mocks/registry.ts` produce on a failure. */
@@ -89,10 +97,40 @@ const ADDON_UNCAUGHT = /^Uncaught(?: \(in promise\))? /;
 const readsAsNuiFailure = (text: string): boolean =>
   NUI_FAILURE_PATTERNS.some((pattern) => pattern.test(text));
 
+/**
+ * Make `page.goto` and `page.reload` return once the shell is listening, not once the page has
+ * loaded. The shell mounts after the mock registry's chunk arrives (`src/main.ts`), which can
+ * be later than `load`: an event dispatched or a key pressed in between is dropped, and the
+ * spec fails on whatever it expected next. `appRegistryStore` is assigned at the end of
+ * `installDevHarness`, so it being there means the listeners are.
+ */
+const arrivesListening = (page: Page): void => {
+  const goto = page.goto.bind(page);
+  const reload = page.reload.bind(page);
+  const listening = () => page.waitForFunction(() => 'appRegistryStore' in window);
+  page.goto = async (url, init) => {
+    const response = await goto(url, init);
+    await listening();
+    return response;
+  };
+  page.reload = async (init) => {
+    const response = await reload(init);
+    await listening();
+    return response;
+  };
+};
+
 export const test = base.extend<NuiFixtureOptions>({
   allowNuiFailures: [false, { option: true }],
+  playOpening: [false, { option: true }],
 
-  page: async ({ page, allowNuiFailures }, use, testInfo) => {
+  page: async ({ page, allowNuiFailures, playOpening }, use, testInfo) => {
+    if (!playOpening) {
+      await page.addInitScript(() => {
+        // The phone's own document only: an add-on's frame has no opening to skip.
+        if (window === window.top) window.__MICA_STARTS_SETTLED__ = true;
+      });
+    }
     survivesNetworkChange(page, {
       onRetry: (urls) =>
         testInfo.annotations.push({
@@ -100,6 +138,8 @@ export const test = base.extend<NuiFixtureOptions>({
           description: `navigated again after ERR_NETWORK_CHANGED dropped: ${urls.join(', ')}`
         })
     });
+    // A spec that plays the opening is watching it from the first frame, and waits for itself.
+    if (!playOpening) arrivesListening(page);
 
     const failures: string[] = [];
     page.on('console', (message: ConsoleMessage) => {

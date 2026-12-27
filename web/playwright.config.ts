@@ -95,8 +95,9 @@ export default defineConfig({
   use: {
     headless: !process.env.HEADED,
     baseURL: `http://127.0.0.1:${PORT}`,
-    // No retries to be the 'first' of, so capture on the failure itself.
-    trace: 'retain-on-failure',
+    // Off, because recording every test took over half of the suite's processor time.
+    // `scripts/e2e.mjs` runs what failed once more with this set, for the trace.
+    trace: process.env.E2E_TRACE ? 'on' : 'off',
     viewport: { width: 1280, height: 960 }
   },
   projects: [

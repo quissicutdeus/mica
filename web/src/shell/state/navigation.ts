@@ -9,6 +9,7 @@ import { activeDevice } from './device';
 import { appRegistryStore } from './registry';
 import { manifestSupportsDevice } from '../../lib/phone/appVisibility';
 import { disabledAppIds } from './ownerConfig';
+import { OPEN_FLY_MS } from './openMotion';
 import { openDevice } from './phoneOpen';
 
 /**
@@ -150,15 +151,14 @@ const mounted = writable<ReadonlySet<string>>(mountedSet);
 export const mountedApps = { subscribe: mounted.subscribe };
 
 /**
- * How long after an open the background resident apps mount: the frame's fly-in, which is
- * `duration: 500` on both `PhoneFrame.svelte` and `TabletFrame.svelte`.
+ * How long after an open the background resident apps mount: the frame's fly-in.
  *
  * A timer at the intro's own length rather than `requestIdleCallback`. The fly is a Web
  * Animation, so the main thread sits idle for most of it and an idle callback would fire
  * mid-intro — the window this exists to keep clear. A `timeout` on one only bounds the
- * wait from above, never from below. Change it with the frames' duration.
+ * wait from above, never from below.
  */
-export const RESIDENT_MOUNT_DELAY_MS = 500;
+export const RESIDENT_MOUNT_DELAY_MS = OPEN_FLY_MS;
 
 /** The device whose frame `mountedSet` describes, or `null` while no frame is up. */
 let mountedOn: DeviceId | null = null;

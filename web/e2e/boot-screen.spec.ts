@@ -12,6 +12,9 @@ const setCharge = (page: Page, level: number) =>
 
 const bootScreen = (page: Page) => page.getByTestId('boot-screen');
 
+// About the opening itself, so it plays (`support/test.ts`).
+test.use({ playOpening: true });
+
 test.describe('boot and power-off screens', () => {
   test('boots on the first open, sits inside the screen, ends, and ignores input', async ({
     page

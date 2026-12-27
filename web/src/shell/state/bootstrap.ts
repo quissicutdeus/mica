@@ -29,6 +29,7 @@ import { activeDevice } from './device';
 import { DEFAULT_DEVICE, type DeviceId } from '@mica/shared/devices';
 import { manifestSupportsDevice } from '../../lib/phone/appVisibility';
 import { currentApp } from './navigation';
+import { OPEN_FLY_MS } from './openMotion';
 import { forgetCharacterStores } from '../../../../sdk/characterStores';
 import { shellReady } from './shellReady';
 
@@ -39,7 +40,7 @@ let runId = 0;
 let bootstrapPromise: Promise<void> | null = null;
 
 /**
- * How long app preloads wait after an open: `PhoneFrame`'s fly-in, `duration: 500` (MICA-364).
+ * How long app preloads wait after an open: the frame's fly-in (MICA-364).
  *
  * The first open used to start every app's `preload` in the same tick as the fly-in — about
  * seventeen NUI round trips and two chunk imports competing with the one animation the player
@@ -47,7 +48,7 @@ let bootstrapPromise: Promise<void> | null = null;
  * is shown, and `deferAppPreloads` starts it the moment one is, so waiting out the animation
  * costs nothing an app can see.
  */
-const APP_PRELOAD_DELAY_MS = 500;
+const APP_PRELOAD_DELAY_MS = OPEN_FLY_MS;
 
 /** The deferred preloads of the run in progress, if they have not started yet. */
 let pendingPreloads: { cancel: () => void } | null = null;

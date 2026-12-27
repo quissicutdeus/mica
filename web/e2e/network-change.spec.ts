@@ -20,6 +20,9 @@ import {
  */
 const RESET = /net::ERR_CONNECTION_RESET/;
 
+// These keep the shell from starting, so `page.goto` must not wait for it.
+test.use({ playOpening: true });
+
 test.describe('a page whose bundle is dropped mid-load', () => {
   test('is navigated again until the shell boots, and says so', async ({ page }) => {
     const retries: string[][] = [];

@@ -20,7 +20,7 @@ add-on eviction. Neither was the shell. A heap snapshot named both causes.
   sandboxed `srcdoc` frames out of process (the page session saw no frame
   contexts), so its page-level count cannot show this at all.
 - **Trace snapshots enter every frame too, even when the spec never does.** With
-  `trace: 'retain-on-failure'` (the config default), the DOM snapshotter
+  `trace: 'retain-on-failure'` (the config default then), the DOM snapshotter
   (`frameSnapshotStreamer`) runs in each frame around every action. In a frame
   the shell is just removing, it throws
   `Cannot read properties of undefined (reading 'DOCUMENT_FRAGMENT_NODE')`, and
