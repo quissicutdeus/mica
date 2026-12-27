@@ -60,55 +60,22 @@ export function isNewer(a, b) {
  * Safe to run again. A release already there with the same files is left alone, a draft from a
  * run that stopped halfway is replaced, and one holding different files is an error.
  *
- * @param {{ tag: string, repository: string, forgejo: { url: string, token: string },
- *   githubToken: string, fetch?: typeof fetch, sleep?: (ms: number) => Promise<unknown>,
- *   log?: (line: string) => void }} options
+ * @param {{ tag: string, sha: string, notes: string, files: Map<string, Buffer>,
+ *   repository: string, githubToken: string, fetch?: typeof fetch,
+ *   sleep?: (ms: number) => Promise<unknown>, log?: (line: string) => void }} options
  */
 export async function publishToGithub({
   tag,
+  sha,
+  notes,
+  files,
   repository,
-  forgejo,
   githubToken,
   fetch = globalThis.fetch,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   log = console.log
 }) {
-  const request = async (what, url, init, allowed = []) => {
-    const response = await fetch(url, init);
-    if (!response.ok && !allowed.includes(response.status)) {
-      const body = (await response.text()).slice(0, 300);
-      throw new Error(`${what}: ${new URL(url).host} answered ${response.status}: ${body}`);
-    }
-    return response;
-  };
-
-  const home = `${forgejo.url}/api/v1/repos/${repository}`;
-  const homeAuth = { headers: { Authorization: `token ${forgejo.token}` } };
-  const source = await (
-    await request(`reading ${tag}`, `${home}/releases/tags/${tag}`, homeAuth)
-  ).json();
-  if (source.draft) throw new Error(`${tag} is still a draft on Forgejo`);
-  const { commit } = await (
-    await request(`reading the tag ${tag}`, `${home}/tags/${tag}`, homeAuth)
-  ).json();
-
-  const files = new Map();
-  for (const { name } of source.assets) {
-    // Basic, not the API's `token`: this is a page's address, and those take a token that way.
-    const response = await request(
-      `downloading ${name}`,
-      `${forgejo.url}/${repository}/releases/download/${tag}/${encodeURIComponent(name)}`,
-      {
-        headers: {
-          Authorization: `Basic ${Buffer.from(`token:${forgejo.token}`).toString('base64')}`
-        }
-      }
-    );
-    files.set(name, Buffer.from(await response.arrayBuffer()));
-  }
   checkSums(files);
-  log(`${tag}: ${files.size} files from Forgejo, and they match ${SUMS}`);
-
   if (!githubToken) {
     throw new Error(
       'no GitHub token (secret RELEASES_TOKEN_GITHUB), so nothing was published there. ' +
@@ -123,6 +90,14 @@ export async function publishToGithub({
     'User-Agent': 'release-publisher'
   };
   const send = (method, body) => ({ method, headers, body: JSON.stringify(body) });
+  const request = async (what, url, init, allowed = []) => {
+    const response = await fetch(url, init);
+    if (!response.ok && !allowed.includes(response.status)) {
+      const body = (await response.text()).slice(0, 300);
+      throw new Error(`${what}: GitHub answered ${response.status}: ${body}`);
+    }
+    return response;
+  };
 
   // Without the tag, GitHub would make one of its own on the default branch's newest commit.
   for (let attempt = 1; ; attempt += 1) {
@@ -133,10 +108,8 @@ export async function publishToGithub({
       [404, 422]
     );
     if (response.ok) {
-      const { sha } = await response.json();
-      if (sha !== commit.sha) {
-        throw new Error(`${tag} is ${sha} on GitHub and ${commit.sha} on Forgejo`);
-      }
+      const there = (await response.json()).sha;
+      if (there !== sha) throw new Error(`${tag} is ${there} on GitHub and ${sha} on Forgejo`);
       break;
     }
     if (attempt === TAG_TRIES) throw new Error(`the mirror has not brought ${tag} to GitHub`);
@@ -175,7 +148,7 @@ export async function publishToGithub({
     await request(
       'making the draft',
       `${github}/releases`,
-      send('POST', { tag_name: tag, name: source.name, body: source.body, draft: true })
+      send('POST', { tag_name: tag, name: tag, body: notes, draft: true })
     )
   ).json();
   for (const [name, bytes] of files) {

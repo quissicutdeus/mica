@@ -11,7 +11,7 @@ import { checkSums, isNewer, publishToGithub } from '../../scripts/lib/github-re
 
 /**
  * `release.yml`'s `github` job runs after a release on `main` and nowhere else, so this is where
- * a break in it can be seen first. Both services are played here, by address.
+ * a break in it can be seen first. GitHub is played here, by address.
  */
 const TAG = 'v2026.12.27.2';
 const REPO = 'someone/mica';
@@ -23,6 +23,8 @@ const SUMS = Object.entries(FILES)
   .map(([name, text]) => `${sha256(text)}  ${name}\n`)
   .join('');
 const ALL: Record<string, string> = { ...FILES, SHA256SUMS: SUMS };
+const buffers = (files: Record<string, string>) =>
+  new Map(Object.entries(files).map(([name, text]) => [name, Buffer.from(text)]));
 const assetsOf = (files: Record<string, string>) =>
   Object.entries(files).map(([name, text]) => ({ name, digest: `sha256:${sha256(text)}` }));
 
@@ -34,9 +36,9 @@ interface Release {
   assets: { name: string; digest: string }[];
 }
 
-/** GitHub with `releases` on it, and Forgejo with TAG released holding `home`. */
+/** GitHub with `releases` on it, and a release of TAG holding `files` to put there. */
 const world = ({
-  home = ALL,
+  files = ALL,
   releases = [] as Release[],
   tagAfter = 0,
   tagSha = SHA,
@@ -44,6 +46,7 @@ const world = ({
 } = {}) => {
   const calls: string[] = [];
   const latest: string[] = [];
+  const notes: string[] = [];
   let asked = 0;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const fetch = async (address: string, init: { method?: string; body?: unknown } = {}) => {
@@ -53,15 +56,6 @@ const world = ({
     if (method !== 'GET') calls.push(`${method} ${url.pathname}${url.search}`);
     const github = `api.github.com/repos/${REPO}`;
 
-    if (route === `GET forge.test/api/v1/repos/${REPO}/releases/tags/${TAG}`) {
-      const assets = Object.keys(home).map((name) => ({ name }));
-      return json({ draft: false, name: TAG, body: 'the notes', assets });
-    }
-    if (route === `GET forge.test/api/v1/repos/${REPO}/tags/${TAG}`) {
-      return json({ commit: { sha: SHA } });
-    }
-    const file = /\/releases\/download\/[^/]+\/(.+)$/.exec(url.pathname)?.[1];
-    if (url.host === 'forge.test' && file) return new Response(home[file]);
     if (route.startsWith(`GET ${github}/commits/`)) {
       asked += 1;
       return asked > tagAfter ? json({ sha: tagSha }) : json({}, 422);
@@ -70,6 +64,7 @@ const world = ({
     if (route === `POST ${github}/releases`) {
       const made = { id: 9, tag_name: TAG, draft: true, html_url: 'https://gh/9', assets: [] };
       releases.push(made);
+      notes.push(JSON.parse(String(init.body)).body);
       return json(made, 201);
     }
     if (route === `POST uploads.github.com/repos/${REPO}/releases/9/assets`) {
@@ -94,15 +89,17 @@ const world = ({
   const run = (over: object = {}) =>
     publishToGithub({
       tag: TAG,
+      sha: SHA,
+      notes: 'the notes',
+      files: buffers(files),
       repository: REPO,
-      forgejo: { url: 'https://forge.test', token: 'home' },
       githubToken: 'away',
       fetch,
       sleep: async () => {},
       log: () => {},
       ...over
     });
-  return { run, calls, latest, releases };
+  return { run, calls, latest, notes, releases };
 };
 
 const old = (tag: string): Release => ({
@@ -115,7 +112,7 @@ const old = (tag: string): Release => ({
 
 describe('putting a release on GitHub', () => {
   it('uploads every file to a draft, then publishes it as the latest', async () => {
-    const { run, calls, latest, releases } = world({ releases: [old('v2026.11.09.28')] });
+    const { run, calls, latest, notes, releases } = world({ releases: [old('v2026.11.09.28')] });
     await run();
     expect(calls).toEqual([
       `POST /repos/${REPO}/releases`,
@@ -123,6 +120,7 @@ describe('putting a release on GitHub', () => {
       `PATCH /repos/${REPO}/releases/9`
     ]);
     expect(latest).toEqual(['true']);
+    expect(notes).toEqual(['the notes']);
     expect(releases.at(-1)).toMatchObject({ draft: false, assets: assetsOf(ALL) });
   });
 
@@ -164,7 +162,7 @@ describe('putting a release on GitHub', () => {
   });
 
   it('stops before GitHub when a file fails its checksum', async () => {
-    const { run, calls } = world({ home: { ...ALL, 'mica.zip': 'something else' } });
+    const { run, calls } = world({ files: { ...ALL, 'mica.zip': 'something else' } });
     await expect(run()).rejects.toThrow('mica.zip fails SHA256SUMS');
     expect(calls).toEqual([]);
   });
@@ -183,11 +181,8 @@ describe('putting a release on GitHub', () => {
 });
 
 describe('checkSums', () => {
-  const files = (entries: Record<string, string>) =>
-    new Map(Object.entries(entries).map(([name, text]) => [name, Buffer.from(text)]));
-
   it('passes the files the sums were made from', () => {
-    expect(() => checkSums(files(ALL))).not.toThrow();
+    expect(() => checkSums(buffers(ALL))).not.toThrow();
   });
 
   it.each([
@@ -200,7 +195,7 @@ describe('checkSums', () => {
       'which the release lacks'
     ]
   ])('refuses %s', (_, entries, message) => {
-    expect(() => checkSums(files(entries))).toThrow(message);
+    expect(() => checkSums(buffers(entries))).toThrow(message);
   });
 });
 

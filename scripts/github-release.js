@@ -2,24 +2,31 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { publishToGithub } from './lib/github-release.js';
 
 /**
- * `node scripts/github-release.js v2026.12.27.2`, from `release.yml`: put a release that is out
- * on Forgejo on GitHub too. What it does, and why, is in `lib/github-release.js`.
+ * `node scripts/github-release.js <dir>`, from `release.yml`: put the release whose files are in
+ * `<dir>/files`, and its notes in `<dir>/release-notes.md`, on GitHub. What it does, and why, is
+ * in `lib/github-release.js`.
  */
-const tag = process.argv[2];
-const { FORGEJO_TOKEN, RELEASES_TOKEN, GITHUB_SERVER_URL, GITHUB_REPOSITORY } = process.env;
-if (!/^v\d{4}\.\d{2}\.\d{2}\.\d+$/.test(tag ?? '')) {
-  console.error(`github-release: expected a CalVer tag like v2026.12.27.2, got ${tag || '(none)'}`);
-  process.exit(1);
-}
+const [dir] = process.argv.slice(2);
+const { TAG, SHA, RELEASES_TOKEN, GITHUB_REPOSITORY } = process.env;
 
 try {
+  if (!dir) throw new Error('usage: github-release.js <dir>');
+  if (!/^v\d{4}\.\d{2}\.\d{2}\.\d+$/.test(TAG ?? ''))
+    throw new Error(`TAG is not a CalVer tag: ${TAG}`);
+  if (!/^[0-9a-f]{40}$/.test(SHA ?? '')) throw new Error(`SHA is not a commit: ${SHA}`);
+  const files = join(dir, 'files');
   await publishToGithub({
-    tag,
+    tag: TAG,
+    sha: SHA,
+    notes: readFileSync(join(dir, 'release-notes.md'), 'utf8'),
+    files: new Map(readdirSync(files).map((name) => [name, readFileSync(join(files, name))])),
     repository: GITHUB_REPOSITORY,
-    forgejo: { url: GITHUB_SERVER_URL, token: FORGEJO_TOKEN },
     githubToken: RELEASES_TOKEN
   });
 } catch (error) {

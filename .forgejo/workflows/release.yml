@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      sha: ${{ steps.tag.outputs.sha }}
     steps:
       # A dispatched tag reaches `ref:` below, so it is held to the CalVer shape first and
       # through env, never interpolated into the script.
@@ -78,6 +79,7 @@ jobs:
           count=$(echo "$dates" | grep -c "^$date\$")
           tag="v${date}.${count}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "calver=${date}.${count}" >> "$GITHUB_OUTPUT"
 
           if [ "$EVENT" = "workflow_dispatch" ] && [ "$tag" != "$WANTED" ]; then
@@ -369,6 +371,24 @@ jobs:
           echo "id=$id" >>"$GITHUB_OUTPUT"
         id: draft
 
+      # The very files that were tested, for the job below. It cannot fetch them from the
+      # release: Forgejo lets a job's token read one and not download from it, in a private
+      # repository. Before publishing, so a re-run of a run that got further still has them.
+      - name: Collect what goes to GitHub
+        if: steps.tag.outputs.skip == ''
+        run: |
+          mkdir -p dist/github/files
+          cp dist/release/*.tgz dist/release/*.zip dist/release/SHA256SUMS dist/github/files/
+          cp release-notes.md dist/github/
+      - name: Hand it to the next job
+        if: steps.tag.outputs.skip == ''
+        uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # v5
+        with:
+          name: github-release
+          path: dist/github
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Publish it, sealing the assets in
         if: steps.tag.outputs.skip == ''
         env:
@@ -380,8 +400,8 @@ jobs:
 
   # The same release on GitHub, which is where the README and mica.gg send people: nobody
   # outside can see this Forgejo. A job of its own, so a problem at GitHub leaves the release
-  # itself standing. To put a release there that is missing, dispatch this workflow with its
-  # tag: the job above finds it released and does nothing, and this one runs.
+  # itself standing. To try again, re-run the same run: the job above finds the release out
+  # and does nothing, and this one takes the files the first attempt left (kept 90 days).
   github:
     name: Publish it on GitHub too
     needs: release
@@ -395,11 +415,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
+      - uses: https://code.forgejo.org/forgejo/download-artifact@769f970437aa3291b13f35dc23fc87967d7fb19f # v7
+        with:
+          name: github-release
+          path: dist/github
       # A missing token is a failure, not a skip: a release that never reached GitHub is
       # what this job is here to prevent.
-      - name: Copy the release's notes and files to GitHub
+      - name: Put the release's notes and files on GitHub
         env:
-          FORGEJO_TOKEN: ${{ github.token }}
           RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN_GITHUB }}
           TAG: ${{ needs.release.outputs.tag }}
-        run: node scripts/github-release.js "$TAG"
+          SHA: ${{ needs.release.outputs.sha }}
+        run: node scripts/github-release.js dist/github

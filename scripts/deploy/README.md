@@ -317,8 +317,8 @@ for the `quissicutdeus/mica` repository alone, with **Contents: read and write**
 and nothing else. Without it, or once it has expired, that job fails and the
 release on Forgejo stands.
 
-To put a release there that is missing, run `release.yml` by hand with its tag.
-A release that is already there is left alone.
+To try again, re-run the same run of `release.yml` within 90 days. A release
+that is already on GitHub is left alone.
 
 ## One job at a time on hoth (MICA-315)
 
