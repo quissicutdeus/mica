@@ -305,6 +305,21 @@ MICA_SMOKE_KEYLESS=1 MICA_SMOKE_ROOT=/tmp/smoke/root MICA_SMOKE_ENV=/tmp/smoke/s
 `MICA_SMOKE_FAKE_CLOCK` exist for the tests. A CI session cannot set any of
 them: sshd passes a forced command no environment.
 
+## The release on GitHub
+
+Releases are made on the home Forgejo, which nobody outside can see. The last
+job of `release.yml` copies each one to GitHub, where the README and mica.gg
+send people: the same notes and files, checked against `SHA256SUMS` first. The
+push mirror carries only the code and the tags.
+
+It needs the Forgejo secret `RELEASES_TOKEN_GITHUB`, a GitHub fine-grained token
+for the `quissicutdeus/mica` repository alone, with **Contents: read and write**
+and nothing else. Without it, or once it has expired, that job fails and the
+release on Forgejo stands.
+
+To put a release there that is missing, run `release.yml` by hand with its tag.
+A release that is already there is left alone.
+
 ## One job at a time on hoth (MICA-315)
 
 On 2026-10-06 an integration run dispatched while a dev deploy was rebuilding

@@ -206,8 +206,7 @@ export function capEntry(body, tag, repo, max = MAX_ENTRY_CHARS) {
 /**
  * The full release notes body for a tag: the applicable CHANGELOG entry (or the explicit
  * "nothing for an owner" line), capped at `MAX_ENTRY_CHARS`, plus a pointer to installing and
- * verifying the release. `release.yml` prepends this to `gh release create
- * --generate-notes`'s own output, so the commit list stays available underneath it.
+ * verifying the release. `release.yml` makes it the release's body, on Forgejo and on GitHub.
  *
  * @param {string} tag a CalVer tag, `vYYYY.MM.DD.N`
  * @param {string} changelogText the raw contents of CHANGELOG.md
@@ -228,7 +227,6 @@ export function releaseNotesFor(tag, changelogText, repo = 'quissicutdeus/mica')
     '',
     '```sh',
     'sha256sum -c --ignore-missing SHA256SUMS',
-    `gh attestation verify <asset> --repo ${repo}`,
     '```'
   ].join('\n');
 

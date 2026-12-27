@@ -314,13 +314,11 @@ source" below, which is for changing the phone rather than running it.
    `resources/[standalone]/mica`) holding the manifest, the built bundles, both
    schema files, the licence and a README.
 
-   The release also carries `SHA256SUMS` and a signed provenance attestation, so
-   you can check the zip is the one CI built rather than a copy something else
-   has touched:
+   The release also carries `SHA256SUMS`, so you can check the zip arrived
+   whole:
 
    ```sh
    sha256sum -c --ignore-missing SHA256SUMS
-   gh attestation verify mica-<version>.zip --repo quissicutdeus/mica
    ```
 
 2. **Database — on a fresh install there is nothing to import (MICA-306).**

@@ -240,11 +240,13 @@ describe('releaseNotesFor', () => {
     expect(notes).toContain(NOTHING_FOR_OWNER);
   });
 
-  it('links install and verify instructions to the given repo', () => {
+  it('links install instructions to the given repo, and verifies with what the release carries', () => {
     const notes = releaseNotesFor('v2026.09.10.1', FIXTURE, 'someone/fork');
 
     expect(notes).toContain('https://github.com/someone/fork#installation--setup');
-    expect(notes).toContain('gh attestation verify <asset> --repo someone/fork');
+    expect(notes).toContain('sha256sum -c --ignore-missing SHA256SUMS');
+    // Forgejo cannot sign one, so telling an owner to check it sends them into an error.
+    expect(notes).not.toContain('attestation');
   });
 
   it('parses the real CHANGELOG.md without throwing, for a tag newer than every dated section', () => {
