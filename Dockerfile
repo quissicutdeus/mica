@@ -206,9 +206,9 @@ RUN set -eu; \
 # `dist/site` at all. `docker/serve/main.go` routes on this same `demo/` prefix.
 RUN set -eu; \
     mkdir -p dist/site; \
-    cp -r dist/web dist/site/demo; \
-    cp -r landing/. dist/site/; \
-    cp -r dist/public/. dist/site/
+    cp -R dist/web dist/site/demo; \
+    cp -R landing/. dist/site/; \
+    cp -R dist/public/. dist/site/
 
 # Sidecars for the server's precompressed negotiation. Deliberately not the
 # .woff2 or the images -- they are already compressed, and a .br of them comes
