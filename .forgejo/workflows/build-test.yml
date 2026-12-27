@@ -338,12 +338,9 @@ jobs:
           restore-keys: |
             go-build-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
 
-      - name: Install hadolint
-        run: |
-          curl -sSLo /tmp/hadolint \
-            https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64
-          sudo install -m 0755 /tmp/hadolint /usr/local/bin/hadolint
-
+      # hadolint is in the job's image, at the version pinned there (the ansible repo's
+      # stacks/forgejo-runner/Containerfile).
+      #
       # --require is the whole point of this job. lint-container.js reports a missing
       # toolchain as *skipped* so a developer without Go can still push; this flag turns
       # that into a failure, so the checks are guaranteed to have actually run somewhere.
