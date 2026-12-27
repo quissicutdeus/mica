@@ -82,8 +82,8 @@ flock -w 1800 9 || die "another job has held $lock for 30 minutes; refusing to p
 printf '%s\n' "mica-deploy.sh $target pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$lock"
 trap ': >"$lock"' EXIT
 
-# MICA_DEPLOY_ROOT, and MICA_DEPLOY_RCON_PORT below, are for server/__tests__/deployScript.test.ts.
-# An SSH session cannot set them.
+# MICA_DEPLOY_ROOT, and MICA_DEPLOY_RCON_PORT and MICA_DEPLOY_POLL_SECONDS below, are for
+# server/__tests__/deployScript.test.ts. An SSH session cannot set them.
 root=${MICA_DEPLOY_ROOT:-/opt}/fivem-$target
 live=$root/server-data/vendor/mica
 cd "$live"
@@ -251,15 +251,18 @@ import os, re, socket, sys, time
 
 pw = os.environ["RCON_PASSWORD"]
 port = int(os.environ["RCON_PORT"])
+poll = float(os.environ.get("MICA_DEPLOY_POLL_SECONDS", "6"))
 
 
-def rcon(command, failed):
+def rcon(command, failed, may_miss=False):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(5)
     s.sendto(b"\xff\xff\xff\xffrcon " + pw.encode() + b" " + command.encode(), ("127.0.0.1", port))
     try:
         reply = s.recvfrom(65535)[0].decode(errors="replace")
     except OSError as e:
+        if may_miss:
+            return ""
         # Fail, do not warn. A reload that silently did not happen is precisely
         # the bug this step exists to have stopped having.
         sys.exit(f"rcon: no response to '{command}' from 127.0.0.1:{port} ({e}) -- {failed}")
@@ -283,16 +286,21 @@ if "Stopping resource mica" not in reply:
 # mica never does this itself (docs/schema-and-services.md), and these two servers hold test
 # data. The apply answers after its RCON reply has gone, so its result is asked for until there
 # is one, and anything but "up to date" fails the deploy.
+#
+# Slowly, and an unanswered question is asked again: FXServer takes a handful of RCON commands
+# at once and then about one every five seconds, and drops the rest without a word. Asking
+# every two seconds failed the first deploy that tried this, over an apply that had worked.
 unapplied = "the new code is live, but its database is NOT up to date"
 rcon("micaschema apply", unapplied)
 status = "no answer"
 deadline = time.monotonic() + 180
 while time.monotonic() < deadline:
-    found = re.search(r"\[micaschema\] last apply: (.+)", rcon("micaschema status", unapplied))
+    time.sleep(poll)
+    reply = rcon("micaschema status", unapplied, may_miss=True)
+    found = re.search(r"\[micaschema\] last apply: (.+)", reply)
     status = found.group(1).strip() if found else "no answer"
     if status not in ("running", "no answer"):
         break
-    time.sleep(2)
 if status != "up to date":
     sys.exit(f"micaschema apply: {status} -- {unapplied}; the server's console says why")
 print("the database is up to date")

@@ -265,7 +265,8 @@ describe.skipIf(!trial)('deploy.sh, prepare then deploy', () => {
 /**
  * The half that talks to the game server, with the real python3 against a stand-in that speaks
  * RCON. The server is a process of its own, since the script is run synchronously. It answers
- * `micaschema status` with each of `statuses` in turn and then stays on the last.
+ * `micaschema status` with each of `statuses` in turn and then stays on the last; `silence` is
+ * a command it drops, as FXServer does past its RCON limit.
  */
 const python = canRun(
   spawnSync('python3', ['--version']).status === 0 ? null : '`python3` is not installed',
@@ -285,6 +286,7 @@ while True:
     if command[1:] == ["micaschema status"]:
         reply = "[micaschema] last apply: " + (statuses.pop(0) if len(statuses) > 1 else statuses[0]) + "\\n"
     print(command[1], flush=True)
+    if "silence" in reply: continue
     s.sendto(b"\\xff\\xff\\xff\\xffprint " + reply.encode(), who)
 `;
 
@@ -298,7 +300,10 @@ describe.skipIf(!trial || !python)('deploy.sh, against a game server', () => {
       const [port] = heard.split('\n');
       const b = box();
       rmSync(join(b.bin, 'python3'));
-      const r = b.ask(`deploy ${b.commits[1]}`, { MICA_DEPLOY_RCON_PORT: port });
+      const r = b.ask(`deploy ${b.commits[1]}`, {
+        MICA_DEPLOY_RCON_PORT: port,
+        MICA_DEPLOY_POLL_SECONDS: '0.05'
+      });
       await vi.waitFor(() => expect(heard).toContain('restart mica'), { timeout: 10_000 });
       return { ...r, heard: heard.split('\n').slice(1, -1) };
     } finally {
@@ -312,6 +317,12 @@ describe.skipIf(!trial || !python)('deploy.sh, against a game server', () => {
     expect(r.out).toContain('the database is up to date');
     expect(r.out).toContain('deployed dev @');
     expect(r.heard.slice(0, 3)).toEqual(['restart mica', 'micaschema apply', 'micaschema status']);
+  });
+
+  it('asks again when the server drops a question', { timeout: 20_000 }, async () => {
+    const r = await deployTo('Stopping resource mica', 'silence', 'up to date');
+    expect(r.status, r.out).toBe(0);
+    expect(r.heard.filter((c) => c === 'micaschema status')).toHaveLength(2);
   });
 
   it.each(['failed', 'differences remain', 'not run'])(
