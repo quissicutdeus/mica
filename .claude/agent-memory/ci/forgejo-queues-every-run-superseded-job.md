@@ -15,3 +15,8 @@ A new job in build-test.yml must `needs: supersede`
 start: a run already going when a newer push lands is not stopped. Only provable
 live, by two quick pushes to dev; the run list's `workflow_id` is the file name
 and `prettyref` the branch.
+
+`github.run_id` is empty when Forgejo works out a `concurrency` group, so a
+group built on it is one shared group and every run in it waits its turn (every
+push and manual run did, until 2026-12-27). Build it from the event, the pull
+request number or `github.sha`.

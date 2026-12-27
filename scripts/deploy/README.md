@@ -22,13 +22,15 @@ there is no privilege boundary in the deploy path to guard.
 
 ## Nothing on the box is installed by hand, after the first time
 
-`deploy.sh` resets the checkout it deploys and then reinstalls itself from it,
-by rename, so a change to it reaches hoth with the next deploy and takes effect
+A dev deploy resets the checkout and then reinstalls `deploy.sh` from it, by
+rename, so a change to it reaches hoth with the next dev deploy and takes effect
 on the one after (a shell reads a script as it runs it; overwriting it in place
-would corrupt the rest of the run). The dev deploy does the same for the two
-smoke scripts, and every deploy installs its target's `.container` unit. So the
-copy hoth runs is the last deploy's, and there is no hand-installed file that
-can drift from the repo. On 2026-08-27 exactly that drift left a deploy fix
+would corrupt the rest of the run). It does the same for the two smoke scripts.
+A main deploy installs none of the three: they are one copy on the box, main is
+behind dev, and a `deploy.sh` too old to know `prepare` would answer one with a
+whole deploy. Every deploy installs its own target's `.container` unit. So the
+copy hoth runs is the last dev deploy's, and there is no hand-installed file
+that can drift from the repo. On 2026-08-27 exactly that drift left a deploy fix
 unapplied across two failed runs, and a reinstall nobody did after MICA-234
 stopped every deploy until 2026-09-29.
 
@@ -59,11 +61,11 @@ command="/home/fivem/bin/smoke-release.sh",no-port-forwarding,no-X11-forwarding,
 ```
 
 The target is the forced command's argument, chosen by the key and not by the
-session, so the dev key cannot be talked into deploying main. **The smoke key is
-a third key** because each deploy key is pinned to a command that deploys:
-pointed at one, sshd would run that, ignore the zip on stdin, exit 0 and print
-`deployed main @ <sha>`, and Actions would report a green smoke test that tested
-nothing.
+session (which picks only the phase, below), so the dev key cannot be talked
+into deploying main. **The smoke key is a third key** because each deploy key is
+pinned to a command that deploys: pointed at one, sshd would run that, ignore
+the zip on stdin, exit 0 and print `deployed main @ <sha>`, and Actions would
+report a green smoke test that tested nothing.
 
 The fetch is from the home Forgejo (git.quissicutdeus.com, where mica lives
 since 2026-11-23; GitHub keeps a copy), over SSH with a read-only deploy key of
@@ -80,8 +82,8 @@ Host forgejo-mica
     IdentitiesOnly yes
 ```
 
-The first copies of the scripts, from either checkout; every deploy after this
-reinstalls them itself:
+The first copies of the scripts; every dev deploy after this reinstalls them
+itself:
 
 ```sh
 mkdir -p ~/bin
@@ -99,24 +101,38 @@ smoke test's settings, below.
 
 The deploy jobs at the end of `.forgejo/workflows/build-test.yml` (Verify) run
 after its other jobs on a push to `dev` or `main`, refuse if any of them failed,
-open a session with that branch's key, and send nothing. The step's status is
-ssh's, which is `deploy.sh`'s. In order, it:
+and open a session with that branch's key. The step's status is ssh's, which is
+`deploy.sh`'s.
 
-1. takes hoth's lock (below), waiting up to thirty minutes for a job already
-   holding it rather than being dropped;
-2. fetches the branch from `forgejo-mica` into
-   `/opt/fivem-<target>/server-data/vendor/mica` and resets to it, then
-   reinstalls itself (and, on dev, the smoke scripts);
-3. builds the FiveM resource: `pnpm install --frozen-lockfile --ignore-scripts`
-   and `pnpm build`, then `chmod -R g+rwX dist`, and only `dist` (a `chmod`
-   through pnpm's hardlinks rewrites the shared store's modes, and once took the
-   main deploy down);
-4. builds the demo site's image, `localhost/mica-<target>:local`, with the build
-   args `compose.yaml` passes, installs `mica-<target>.container`, reloads the
-   user manager and restarts `mica-<target>`; `Notify=healthy` makes the restart
-   wait until the new container answers `/mica-serve -health`, and fail when it
-   never does;
-5. reloads the resource on the target's FiveM server over RCON (UDP,
+The key picks the target. The session picks only the phase, by asking for one of
+two commands, and `deploy.sh` refuses anything else:
+
+- `prepare SHA` builds that commit beside the live one and changes nothing a
+  server or the site reads.
+- `deploy SHA` puts that commit live, from what `prepare` built. When that is
+  some other commit, or nothing, it builds first.
+
+Either way the commit has to be on the target's branch. Both take hoth's lock
+(below), waiting up to thirty minutes for a job already holding it. An older
+commit never replaces a newer one: the run says so and ends green.
+
+**Building** happens in `~fivem/stage/mica-<target>`, a worktree of the live
+checkout, with two builds at once: the FiveM resource
+(`pnpm install --frozen-lockfile --ignore-scripts`, then `pnpm build:nocheck`,
+since Verify type-checks the same commit) and the demo site's image,
+`localhost/mica-<target>:next`, labelled with the commit. A build that fails
+leaves everything live as it was.
+
+**Going live**, in order:
+
+1. resets `/opt/fivem-<target>/server-data/vendor/mica` to the commit and, on
+   dev, reinstalls this script and the smoke scripts;
+2. renames a copy of the built `dist` into place, group-writable;
+3. tags the image `localhost/mica-<target>:local`, installs
+   `mica-<target>.container`, reloads the user manager and restarts
+   `mica-<target>`; `Notify=healthy` makes the restart wait until the new
+   container answers `/mica-serve -health`, and fail when it never does;
+4. reloads the resource on the target's FiveM server over RCON (UDP,
    `127.0.0.1:30121` for dev, `:30120` for main), with the password from
    `/opt/fivem-<target>/.env`.
 

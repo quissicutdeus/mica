@@ -9,6 +9,16 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/**
+ * Write a generated file, unless it already says exactly this. `writeFileSync` empties a file
+ * before it fills it, and `pnpm verify --parallel` runs the build, and so this script, while the
+ * unit tests are importing these files.
+ */
+const write = (file, content) => {
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === content) return;
+  fs.writeFileSync(file, content);
+};
+
 const generateIndex = (dir, mode = 'import', exclude = []) => {
   const fullDir = path.resolve(__dirname, '..', dir);
 
@@ -49,7 +59,7 @@ const generateIndex = (dir, mode = 'import', exclude = []) => {
 ${lines}
 `;
 
-  fs.writeFileSync(path.join(fullDir, 'index.ts'), content);
+  write(path.join(fullDir, 'index.ts'), content);
   console.log(`Generated ${dir}/index.ts with ${files.length} ${mode}s.`);
 };
 
@@ -89,7 +99,7 @@ const generateIconIndex = () => {
 ${lines}
 `;
 
-  fs.writeFileSync(path.resolve(__dirname, '..', dir), content);
+  write(path.resolve(__dirname, '..', dir), content);
   console.log(`Generated ${dir} with ${files.length} icons.`);
 };
 
@@ -157,7 +167,7 @@ files {
 `;
 
   const filePath = path.resolve(__dirname, '..', 'fxmanifest.lua');
-  fs.writeFileSync(filePath, manifest);
+  write(filePath, manifest);
   console.log("Generated fxmanifest.lua with node_version '22'.");
 };
 
@@ -203,7 +213,7 @@ const generateMigrationsIndex = () => {
 ${importsBlock}${list}
 `;
 
-  fs.writeFileSync(path.join(fullDir, 'index.ts'), content);
+  write(path.join(fullDir, 'index.ts'), content);
   console.log(`Generated ${dir}/index.ts with ${files.length} migration(s).`);
 };
 

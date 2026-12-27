@@ -222,15 +222,18 @@ RUN set -eu; \
 # Sidecars for the server's precompressed negotiation. Deliberately not the
 # .woff2 or the images -- they are already compressed, and a .br of them comes
 # out larger than the original. Files under 1KB are skipped for the same reason.
-# A shell loop rather than `find -exec`, because busybox gzip has no -k.
+# A shell loop rather than `find -exec`, because busybox gzip has no -k. One batch of files
+# per core at a time: brotli's best setting is slow and runs on one core per file. xargs fails
+# when any batch does, and `set -e` inside is what makes a batch fail on its first bad file.
 RUN set -eu; \
     find /app/dist/site -type f -size +1k \
       \( -name '*.js' -o -name '*.css' -o -name '*.html' \
-         -o -name '*.svg' -o -name '*.json' -o -name '*.map' \) \
-    | while IFS= read -r f; do \
-        brotli -q 11 -f -o "$f.br" "$f"; \
-        gzip -9 -c "$f" > "$f.gz"; \
-      done
+         -o -name '*.svg' -o -name '*.json' -o -name '*.map' \) -print0 \
+    | xargs -0 -n 8 -P "$(nproc)" sh -c 'set -e; \
+        for f; do \
+          brotli -q 11 -f -o "$f.br" "$f"; \
+          gzip -9 -c "$f" > "$f.gz"; \
+        done' sh
 
 # Drop the identity copy of everything that got a .gz -- ~760KB of duplicate
 # bytes. The server inflates them back into memory at startup (see load() in

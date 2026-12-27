@@ -12,12 +12,16 @@
 #   command="/home/fivem/bin/mica-deploy.sh dev",no-port-forwarding,no-X11-forwarding,\
 #   no-agent-forwarding,no-pty ssh-ed25519 AAAA... mica-ci-deploy-dev
 #
-# .forgejo/workflows/build-test.yml (its deploy jobs) opens an SSH session with that key and sends
-# nothing; sshd runs this instead, so the key, not the session, picks the target.
-# What it does, in order: the micaOS resource (fetch, reset, install, build), the
-# demo site's image and its Quadlet unit, a restart of the demo container, and a
-# reload of the resource on the target's FiveM server over RCON. See
-# scripts/deploy/README.md.
+# .forgejo/workflows/build-test.yml opens an SSH session with that key; sshd runs this instead of
+# whatever the session asked for, so the key, not the session, picks the target. The session
+# picks only the phase, by asking for one of two commands, and anything else is refused:
+#
+#   prepare SHA   build that commit's resource and demo image beside the live ones, touching
+#                 neither: nothing a server or the site reads changes
+#   deploy SHA    put that commit live, from what `prepare` built or, without it, building first
+#
+# No command at all, which is also how it is run by hand, deploys the branch's newest commit.
+# CI prepares while its checks run and deploys once they are green. See scripts/deploy/README.md.
 set -eu
 umask 002
 
@@ -32,6 +36,23 @@ case $target in
     main) rcon_port=30120 ;;
     *) die "usage: $0 dev|main (the forced command names the target; got '$target')" ;;
 esac
+
+# sshd puts what the session asked for here; run by hand there is no such variable.
+request=${SSH_ORIGINAL_COMMAND:-}
+phase=deploy
+sha=
+if [ -n "$request" ]; then
+    phase=${request%% *}
+    sha=${request#* }
+    case $phase in
+        prepare | deploy) ;;
+        *) die "refused: a session may ask for 'prepare SHA' or 'deploy SHA' and nothing else" ;;
+    esac
+    case $sha in
+        *[!0-9a-f]*) die "refused: '$phase' takes one full commit id" ;;
+    esac
+    [ "${#sha}" -eq 40 ] || die "refused: '$phase' takes one full commit id"
+fi
 
 # systemctl --user and rootless podman find this account's manager and store through it, and
 # an SSH session with no PAM login may not have it set.
@@ -61,12 +82,113 @@ flock -w 1800 9 || die "another job has held $lock for 30 minutes; refusing to p
 printf '%s\n' "mica-deploy.sh $target pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$lock"
 trap ': >"$lock"' EXIT
 
-cd "/opt/fivem-$target/server-data/vendor/mica"
+# MICA_DEPLOY_ROOT is for server/__tests__/deployScript.test.ts. An SSH session cannot set it.
+root=${MICA_DEPLOY_ROOT:-/opt}/fivem-$target
+live=$root/server-data/vendor/mica
+cd "$live"
 
 # From the home Forgejo, where mica lives since 2026-11-23 (GitHub keeps a copy), over
 # SSH with the read-only deploy key that ~/.ssh/config names forgejo-mica.
 git fetch git@forgejo-mica:quissicutdeus/mica.git "$target"
-git reset --hard FETCH_HEAD
+sha=${sha:-$(git rev-parse FETCH_HEAD)}
+# The commit CI checked, not whatever the branch has reached since, and only one that is on
+# this key's own branch.
+git merge-base --is-ancestor "$sha" FETCH_HEAD || die "$sha is not on $target"
+
+# Two pushes' runs can finish out of order. The older one must not put the older commit back.
+if [ "$(git rev-parse HEAD)" != "$sha" ] && git merge-base --is-ancestor "$sha" HEAD; then
+    echo "mica-deploy: $target already runs $(git rev-parse HEAD), which is newer than $sha; nothing to do"
+    exit 0
+fi
+
+# Everything is built here, in a worktree of the live checkout with its own node_modules and
+# dist, so a build that fails, or that CI then rejects, was never where a server reads. It is
+# kept between deploys, for its node_modules.
+stage=$HOME/stage/mica-$target
+ready=$stage.ready
+next=localhost/mica-$target:next
+revision=org.opencontainers.image.revision
+
+# --ignore-scripts: same reason the Dockerfile and CI use it -- the root "prepare" script
+# installs dev git hooks into the submodule's git dir, which a deploy has no use for.
+#
+# build:nocheck, not build: Verify has type-checked this very commit, and nothing goes live
+# until it is green. The branch is passed because a detached worktree has none to read.
+build_resource() {
+    cd "$stage"
+    CI=true pnpm install --frozen-lockfile --ignore-scripts
+    GITHUB_REF_NAME=$target GITHUB_SHA=$sha pnpm build:nocheck
+}
+
+# The demo site. The build args are the ones compose.yaml passes; the VITE_MICA_* ones are left
+# out, so the Dockerfile's own empty defaults apply. Podman keeps no HEALTHCHECK in an OCI
+# image, so the unit states the probe itself.
+#
+# From the commit's own files in a directory of their own, not from the worktree: the resource
+# build beside this one is rewriting files there.
+#
+# Only main's binary is packed. UPX takes 25 seconds of every deploy to save about 4 MB
+# (Dockerfile), which means nothing to a dev site that is rebuilt on every push.
+build_image() {
+    compress=1
+    [ "$target" = main ] || compress=0
+    rm -rf "$stage.context"
+    mkdir "$stage.context"
+    git -C "$stage" archive --output="$stage.context.tar" "$sha"
+    tar -xf "$stage.context.tar" -C "$stage.context"
+    rm -f "$stage.context.tar"
+    podman build \
+        --build-arg GIT_BRANCH="$target" \
+        --build-arg GIT_SHA="$sha" \
+        --build-arg MICA_CALVER="$(date +%Y.%m.%d).1" \
+        --build-arg COMPRESS_BINARY="$compress" \
+        --label "$revision=$sha" \
+        -t "$next" \
+        -f "$stage.context/Dockerfile" "$stage.context"
+    rm -rf "$stage.context"
+}
+
+# Both at once, each to its own log, printed whole so the two do not interleave. `ready` names
+# the commit only after both have succeeded. nice: the game servers share these cores.
+prepare() {
+    rm -f "$ready"
+    mkdir -p "$HOME/stage"
+    if ! git -C "$stage" checkout --force --detach "$sha" 2>/dev/null; then
+        rm -rf "$stage"
+        git worktree prune
+        git worktree add --detach "$stage" "$sha"
+    fi
+    git -C "$stage" clean -fd
+    renice -n 10 -p $$ >/dev/null
+    build_resource >"$stage.resource.log" 2>&1 &
+    resource=$!
+    build_image >"$stage.image.log" 2>&1 &
+    image=$!
+    failed=
+    wait "$resource" || failed="$failed resource"
+    wait "$image" || failed="$failed image"
+    cat "$stage.resource.log" "$stage.image.log"
+    [ -z "$failed" ] || die "the build failed:$failed. Nothing live was touched"
+    printf '%s\n' "$sha" >"$ready"
+}
+
+is_ready() {
+    [ "$(cat "$ready" 2>/dev/null)" = "$sha" ] &&
+        [ -d "$stage/dist/server" ] &&
+        [ "$(podman image inspect --format "{{index .Labels \"$revision\"}}" "$next" 2>/dev/null)" = "$sha" ]
+}
+
+if is_ready; then
+    echo "mica-deploy: $sha is already built"
+else
+    prepare
+fi
+if [ "$phase" = prepare ]; then
+    echo "prepared $target @ $sha"
+    exit 0
+fi
+
+git reset --hard "$sha"
 
 # Re-install this script from the checkout it just reset, so a change to it reaches hoth with
 # the next deploy and nobody has to copy it there by hand: on 2026-08-27 exactly that drift
@@ -74,53 +196,35 @@ git reset --hard FETCH_HEAD
 # shell reads a script as it runs it, so overwriting this file mid-run would corrupt whatever
 # it has not read yet. The new version therefore takes effect on the NEXT deploy, not this one.
 #
-# The dev deploy also installs the two smoke scripts the release and integration workflows
-# reach, for the same reason. Only dev: they are one copy on the box, and main is behind dev.
+# So are the two smoke scripts the release and integration workflows reach. All three only from
+# dev: they are one copy on the box, and main is behind dev. A main deploy that put back a
+# script from before `prepare` existed would answer dev's next `prepare` with a whole deploy.
 reinstall() { # SOURCE NAME
     install -m 755 "$1" "$HOME/bin/.$2.new"
     mv -f "$HOME/bin/.$2.new" "$HOME/bin/$2"
 }
-reinstall scripts/deploy/deploy.sh mica-deploy.sh
 if [ "$target" = dev ]; then
+    reinstall scripts/deploy/deploy.sh mica-deploy.sh
     reinstall scripts/deploy/smoke-release.sh smoke-release.sh
     reinstall scripts/deploy/mica-smoke-release.sh mica-smoke-release.sh
 fi
 
-# --ignore-scripts: same reason the Dockerfile and CI use it -- the root "prepare" script
-# installs dev git hooks into the submodule's git dir, which a deploy has no use for.
-CI=true pnpm install --frozen-lockfile --ignore-scripts
-pnpm build
-
-# Hand back the build output. The checkout is group-writable (setgid directories, umask 002
-# above), but the bundler chmods dist/ after writing it, which locks the group out of the build
-# output. Capital X so only directories and already-executable files keep +x.
+# The built resource, copied beside the live one and then renamed into its place, so a server
+# that restarts now reads all of the old build or all of the new. dist/ is the whole of it: the
+# bundles carry their dependencies, so the live checkout needs no node_modules.
 #
-# dist/ ONLY, deliberately. This covered node_modules too once and took the main deploy down:
-# pnpm hardlinks package files from its content-addressable store, so those inodes can belong
-# to whoever first populated the store, and chmod through a hardlink rewrites the mode in the
-# shared store, for every project using it. node_modules is disposable and regenerated.
-if [ -d dist ]; then
-    chmod -R g+rwX dist
-fi
+# Group-writable, as the checkout is (setgid directories, umask 002 above): the bundler chmods
+# dist/ after writing it, which locks the group out. Capital X so only directories and
+# already-executable files keep +x. Only dist/: a chmod over node_modules once rewrote modes in
+# pnpm's shared store, through its hardlinks, and took the main deploy down.
+rm -rf dist.new dist.old
+cp -R "$stage/dist" dist.new
+chmod -R g+rwX dist.new
+[ ! -d dist ] || mv dist dist.old
+mv dist.new dist
+rm -rf dist.old
 
-GIT_SHA=$(git rev-parse HEAD)
-MICA_CALVER=$(date +%Y.%m.%d).1
-
-# The demo site. The build args are the ones compose.yaml passes; the VITE_MICA_* ones are left
-# out, so the Dockerfile's own empty defaults apply. Podman keeps no HEALTHCHECK in an OCI
-# image, so the unit states the probe itself.
-#
-# Only main's binary is packed. UPX takes 25 seconds of every deploy to save about 4 MB
-# (Dockerfile), which means nothing to a dev site that is rebuilt on every push.
-compress=1
-[ "$target" = main ] || compress=0
-podman build \
-    --build-arg GIT_BRANCH="$target" \
-    --build-arg GIT_SHA="$GIT_SHA" \
-    --build-arg MICA_CALVER="$MICA_CALVER" \
-    --build-arg COMPRESS_BINARY="$compress" \
-    -t "localhost/mica-$target:local" \
-    -f Dockerfile .
+podman tag "$next" "localhost/mica-$target:local"
 
 # The unit comes from the checkout too, so a change to it lands with the deploy that carries it.
 # Notify=healthy in it makes the restart wait until the new container answers its probe, and
@@ -137,7 +241,7 @@ podman image prune -f >/dev/null
 # A bare assignment and an explicit emptiness check -- never `export VAR=$(...)`, whose status
 # is export's rather than the command's. That hid this exact failure for two days: every deploy
 # sent an RCON packet with a blank password, and the resource was never reloaded.
-env_file=/opt/fivem-$target/.env
+env_file=$root/.env
 rcon_password=$(sed -n 's/^RCON_PASSWORD=//p' "$env_file" | head -n 1)
 [ -n "$rcon_password" ] || die "no RCON_PASSWORD in $env_file -- the demo was rebuilt but micaOS was NOT reloaded"
 
@@ -171,4 +275,4 @@ if "Stopping resource mica" not in reply:
 PYEOF
 
 echo "reloaded micaOS on 127.0.0.1:$rcon_port"
-echo "deployed $target @ $GIT_SHA"
+echo "deployed $target @ $sha"

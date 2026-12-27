@@ -35,10 +35,21 @@ import { gateEnv, gateEnvNotice } from './lib/gate-env.js';
  *   pnpm verify --force   ignore the cache and run every gate cold
  *   pnpm verify --migrations   also run test:migrations (~40s, opt-in)
  *   pnpm verify --no-db   drop the real-MariaDB gates, for CI's `verify` job only
+ *   pnpm verify --parallel   run `unit` beside the other gates; its output comes at the end
  */
 
 const QUICK = process.argv.includes('--quick');
 const BAIL = process.argv.includes('--bail');
+/**
+ * Run `unit`, the longest gate `--quick` keeps, beside the rest instead of among them. The same
+ * gates run and the same failures are reported; only the order of the output changes, with
+ * `unit`'s printed whole once the others are done. The others stay in order among themselves,
+ * because `pack` and `deadcode` read what `build` wrote. Nothing `unit` reads is written by
+ * them: no test reads `dist/`, and the barrels are written only when they change.
+ *
+ * Not with `--bail`, which promises that nothing runs past the first failure.
+ */
+const PARALLEL = process.argv.includes('--parallel') && !BAIL;
 /**
  * Drop the `container` gate, for the one caller that has something better.
  *
@@ -206,14 +217,17 @@ const saveCache = () => {
  */
 const { env: GATE_ENV, removed: REMOVED_ENV } = gateEnv(process.env);
 
-const run = (command, args, options = {}) =>
+const run = (command, args, { capture = null } = {}) =>
   new Promise((resolve) => {
     const child = spawn(command, args, {
-      stdio: 'inherit',
+      stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
       shell: true,
-      env: GATE_ENV,
-      ...options
+      env: GATE_ENV
     });
+    if (capture) {
+      child.stdout.on('data', (chunk) => capture.push(chunk));
+      child.stderr.on('data', (chunk) => capture.push(chunk));
+    }
     child.on('close', (code) => resolve(code ?? 1));
   });
 
@@ -251,7 +265,8 @@ const gate = async (name, command, args, options) => {
   }
 
   const started = Date.now();
-  process.stdout.write(`\n[1m── ${name}[0m\n`);
+  // A gate whose output is captured gets its heading when that output is printed.
+  if (!options?.capture) process.stdout.write(`\n[1m── ${name}[0m\n`);
   const code = await run(command, args, options);
   results.push({ name, code, seconds: ((Date.now() - started) / 1000).toFixed(1) });
 
@@ -268,6 +283,8 @@ const gate = async (name, command, args, options) => {
  */
 const report = ({ bailed = false, skipped = [], notRun = [] } = {}) => {
   process.stdout.write('\n');
+  // In gate order, which is the order they finished in unless --parallel ran two at once.
+  results.sort((a, b) => GATES.indexOf(a.name) - GATES.indexOf(b.name));
   for (const { name, code, seconds, cached } of results) {
     // A cached gate gets its own mark and the word, never the tick. It did not run, and
     // the entire reason `skipped` is printed below is that "did not run" and "passed" must
@@ -335,6 +352,9 @@ const main = async () => {
   // cost.
   const stop = () => BAIL && results.some((r) => r.code !== 0);
 
+  const unitOutput = [];
+  const unitBeside = PARALLEL ? gate('unit', 'pnpm', ['test:unit'], { capture: unitOutput }) : null;
+
   // `locales/` against the catalogs it is generated from (MICA-235). Committed output, like
   // `mica.sql`: an edited catalog with no regenerate ships an `en` template that is missing
   // keys, and nothing else would notice. About a second, so it runs before `format`.
@@ -358,7 +378,7 @@ const main = async () => {
   if (!stop() && !NO_CONTAINER) await gate('container', 'pnpm', ['lint:container']);
   if (!stop()) await gate('lint', 'pnpm', ['lint']);
   if (!stop()) await gate('typecheck', 'pnpm', ['typecheck']);
-  if (!stop()) await gate('unit', 'pnpm', ['test:unit']);
+  if (!PARALLEL && !stop()) await gate('unit', 'pnpm', ['test:unit']);
 
   // MICA-465: the repositories and the shipped handlers against a real MariaDB, which the
   // unit suite above mocks away. Docker is needed (or MICA_DB_*); planDbGates says which of
@@ -405,6 +425,14 @@ const main = async () => {
   // rather than running inside it -- a broken build is reported as one.
   if (!stop()) await gate('pack', 'pnpm', ['pack:resource']);
   if (!stop()) await gate('deadcode', 'pnpm', ['deadcode']);
+
+  if (unitBeside) {
+    await unitBeside;
+    if (unitOutput.length > 0) {
+      process.stdout.write('\n\x1b[1m── unit\x1b[0m\n');
+      process.stdout.write(Buffer.concat(unitOutput));
+    }
+  }
 
   // Derived from the plan rather than tracked as it goes, so a gate skipped by `--quick`
   // and a gate cut short by `--bail` are reported the same way and in the same order they

@@ -9,8 +9,7 @@
 #   TOKEN=<job token> scripts/superseded.sh
 #
 # Forgejo queues every run of a concurrency group and drops none, and build-test.yml's push
-# runs are deliberately not grouped at all, so two quick pushes to dev both ran the whole
-# ~15 minutes. This is the first thing a push run does: when this workflow already has a
+# runs each have a group of their own, so two quick pushes to dev would both run whole. This is the first thing a push run does: when this workflow already has a
 # NEWER push run on the same branch (main or dev), this run cancels itself. Cancelling a run
 # cancels every job in it, so nothing after this step starts, the deploys included.
 #

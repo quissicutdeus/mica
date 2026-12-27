@@ -22,8 +22,10 @@ on:
 # those costs nothing: the only run whose answer anybody wants is the one for the tip.
 #
 # A push is exempt from the group, and the group expression is what exempts it.
-# `github.run_id` is unique per run, so every push lands in a group of its own and is
-# neither cancelled nor queued behind a sibling. `cancel-in-progress` is the wrong tool
+# The event and the commit are the push's own, so it lands in a group of its own and is
+# neither cancelled nor queued behind a sibling. Not `github.run_id`: Forgejo works out the
+# group before the run has an id, so that read as one empty group for every push and manual
+# run, and until 2026-12-27 each waited for the one before it to finish. `cancel-in-progress` is the wrong tool
 # for a push in any case: Forgejo runs every queued run of a group rather than dropping
 # the middle ones, and a cancel from the group can land on a run in the middle of a
 # deploy. A cancelled run on main or dev is a deploy that does not happen, and that is
@@ -33,7 +35,7 @@ on:
 # started, so the older run never reaches a deploy. A push with no newer sibling is
 # never touched, and grouping pushes by ref would have serialised them for no gain.
 concurrency:
-  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  group: verify-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # No `permissions:` block: Forgejo ignores GitHub's, so one here narrows nothing and only
@@ -154,13 +156,22 @@ jobs:
       # 2.7s became 122s under the default strategy, and stayed 1.7s under `content`.
       # Content hashing means a restored entry can only ever skip a file that has not
       # changed, so a stale entry is not a way for a real error to get through.
+      #
+      # Every path is spelled out, with no `**`: the save step walks every folder a `**`
+      # could match, all of node_modules included, and took 15 seconds to find 2 MB.
       - name: Cache TypeScript/Vite build state
         uses: actions/cache@v6
         with:
           path: |
-            **/*.tsbuildinfo
+            node_modules/.cache
+            node_modules/.tmp
+            sdk/node_modules/.cache
+            sdk/node_modules/.tmp
+            sdk/node_modules/.svelte-check
+            web/node_modules/.cache
+            web/node_modules/.tmp
+            web/node_modules/.svelte-check
             web/node_modules/.vite
-            **/node_modules/.cache
           key: build-state-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: |
             build-state-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
@@ -185,7 +196,7 @@ jobs:
       # jobs below run against a service container. This runner has Docker, so without the
       # flag verify would find it and run both a second time.
       - name: Verify
-        run: pnpm verify --quick --no-container --no-db
+        run: pnpm verify --quick --no-container --no-db --parallel
 
   # The e2e suite, in a job of its own, in one piece.
   #
@@ -654,7 +665,8 @@ jobs:
           echo "$DEPLOY_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -T -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts fivem@"$DEPLOY_HOST"
+          ssh -T -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts fivem@"$DEPLOY_HOST" \
+            "deploy $GITHUB_SHA"
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY_DEV }}
@@ -687,7 +699,8 @@ jobs:
           echo "$DEPLOY_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -T -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts fivem@"$DEPLOY_HOST"
+          ssh -T -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts fivem@"$DEPLOY_HOST" \
+            "deploy $GITHUB_SHA"
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY_MAIN }}
