@@ -620,6 +620,44 @@ jobs:
           MICA_DB_PASSWORD: mica-test
         run: node scripts/test-endpoints.js
 
+  # Build what a push to dev will deploy while the checks run, on the box that will serve it,
+  # beside the live copy and touching nothing a server or the site reads. `deploy-dev` then only
+  # has to swap it in. The key's forced command still picks the target; the session may only
+  # name the phase and the commit (scripts/deploy/README.md). Not for main: its browser tests
+  # hold the deploy back far longer than the build does, and the release's own runs want the box.
+  #
+  # The last line is checked, not just the status: a deploy.sh from before `prepare` existed
+  # would answer this with a whole deploy, before any check had passed. It must not read as a
+  # build. "nothing to do" is dev already being on a newer commit.
+  prepare-dev:
+    name: Build dev ahead
+    needs: supersede
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Build it beside the live one
+        run: |
+          set -o pipefail
+          mkdir -p ~/.ssh
+          echo "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -T -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts fivem@"$DEPLOY_HOST" \
+            "prepare $GITHUB_SHA" | tee prepare.log
+          last=$(tail -n 1 prepare.log)
+          case $last in
+            "prepared dev @ $GITHUB_SHA" | *"nothing to do") ;;
+            *)
+              echo "::error title=Not a build::hoth answered 'prepare' with '$last'. Its deploy.sh may predate prepare and have deployed ${GITHUB_SHA} unchecked."
+              exit 1
+              ;;
+          esac
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY_DEV }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+
   # The deploys, after Verify, in Verify: a push to dev deploys dev.mica.gg and the FiveM
   # resource, a push to main deploys mica.gg. They were a separate workflow fired by
   # `workflow_run` when Verify completed, a trigger Forgejo does not run, so here they wait
@@ -637,7 +675,7 @@ jobs:
   # deploy.sh on hoth holds its own lock.
   deploy-dev:
     name: Deploy dev
-    needs: [supersede, verify, e2e, container, schema, endpoints]
+    needs: [supersede, verify, e2e, container, schema, endpoints, prepare-dev]
     if: always() && needs.supersede.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-26.04
     steps:

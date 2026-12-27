@@ -112,7 +112,7 @@ describe.skipIf(!usable)('run-checked.sh', () => {
 describe('the workflows that reach hoth', () => {
   const read = (f: string) => readFileSync(join(ROOT, '.forgejo/workflows', f), 'utf8');
   const sites: Array<[file: string, sessions: number, checked: number]> = [
-    ['build-test.yml', 2, 0],
+    ['build-test.yml', 3, 0],
     ['release.yml', 2, 2],
     ['integration.yml', 1, 1]
   ];
@@ -121,6 +121,20 @@ describe('the workflows that reach hoth', () => {
     const text = read(file);
     expect(text.match(/fivem@"\$DEPLOY_HOST"/g) ?? []).toHaveLength(n);
     expect(text.match(/run-checked\.sh \\\n\s+ssh /g) ?? []).toHaveLength(c);
+  });
+
+  // Not through run-checked.sh, which would cost the job a checkout, so its own checks are held here.
+  it('building dev ahead fails on ssh, and on any answer that is not a build', () => {
+    const text = read('build-test.yml');
+    const job = text.slice(text.indexOf('\n  prepare-dev:'), text.indexOf('\n  deploy-dev:'));
+    expect(job).toContain('set -o pipefail');
+    expect(job).toContain('shell: bash');
+    expect(job).toContain('"prepare $GITHUB_SHA" | tee prepare.log');
+    expect(job).toMatch(
+      /"prepared dev @ \$GITHUB_SHA" \| \*"nothing to do"\) ;;\n\s+\*\)[\s\S]*exit 1/
+    );
+    // And nothing goes live without it.
+    expect(text.slice(text.indexOf('\n  deploy-dev:'))).toMatch(/needs: \[[^\]]*prepare-dev\]/);
   });
 
   it('names no other account on the box', () => {

@@ -112,6 +112,10 @@ two commands, and `deploy.sh` refuses anything else:
 - `deploy SHA` puts that commit live, from what `prepare` built. When that is
   some other commit, or nothing, it builds first.
 
+A push to `dev` prepares while its checks run (the `Build dev ahead` job), so
+its deploy is only the swap. A push to `main` has one deploy, which builds for
+itself.
+
 Either way the commit has to be on the target's branch. Both take hoth's lock
 (below), waiting up to thirty minutes for a job already holding it. An older
 commit never replaces a newer one: the run says so and ends green.
