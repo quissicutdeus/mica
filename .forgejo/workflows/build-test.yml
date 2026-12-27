@@ -38,8 +38,8 @@ concurrency:
 
 # No `permissions:` block: Forgejo ignores GitHub's, so one here narrows nothing and only
 # draws a warning on every job (MICA-458). Do not add one back: the field is GitHub's, and
-# GitHub no longer runs this repository. The job token does write here (docs.yml pushes
-# gh-pages, release.yml tags and releases); what else it can reach is unproven.
+# GitHub no longer runs this repository. The job token does write here (release.yml tags
+# and releases); what else it can reach is unproven.
 
 jobs:
   # First, and every other job needs it, the deploys included: a push run that a newer push
@@ -680,3 +680,15 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY_MAIN }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+
+      # Asked of the public name, not of hoth: until 2026-12-26 every docs publish was green
+      # while docs.mica.gg answered 404, since nothing ever opened the site.
+      - name: Check that docs.mica.gg serves this commit
+        run: |
+          for _ in 1 2 3 4 5 6; do
+            live=$(curl -fsS --max-time 10 "https://docs.mica.gg/build.txt?$GITHUB_SHA") || live=
+            [ "$live" = "$GITHUB_SHA" ] && exit 0
+            sleep 5
+          done
+          echo "::error title=Docs not live::docs.mica.gg serves '${live:-nothing}', not ${GITHUB_SHA}."
+          exit 1

@@ -280,6 +280,25 @@ const main = async () => {
   eq('stray top-level path 404s', 404, (await get('/some/deep/path')).status);
   eq('healthz', 200, (await get('/healthz')).status);
 
+  // --- the SDK docs, at /docs/ ---
+  // Caddy serves this directory as docs.mica.gg, so its pages must hold together from here.
+  // TypeDoc writes its references bare (`assets/style.css`), which `checkDocument` does not
+  // read, so they are followed here; none at all is a failure, not a pass.
+  await checkDocument('docs', '/docs/', '/docs/');
+  const docsHome = (await get('/docs/')).body.toString('utf8');
+  const docsRefs = [
+    ...new Set(
+      [...docsHome.matchAll(/(?:src|href)="((?!https?:|#|\.\/|data:)[^"#]+)/g)].map((m) => m[1])
+    )
+  ];
+  eq('docs refs found', true, docsRefs.length > 0);
+  for (const ref of docsRefs) eq(`docs ref ${ref}`, 200, (await get(`/docs/${ref}`)).status);
+  eq('docs add-on module page', 200, (await get('/docs/modules/addon.html')).status);
+  eq('docs missing page 404s', 404, (await get('/docs/not-a-page.html')).status);
+  const build = await get('/docs/build.txt');
+  eq('docs build.txt', 200, build.status);
+  eq('docs build.txt names a build', true, /^\S+\n$/.test(build.body.toString('utf8')));
+
   // --- conditional request ---
   const etag = jsRes.headers.etag;
   eq('304 on If-None-Match', 304, (await get(js, { 'If-None-Match': etag })).status);

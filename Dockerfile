@@ -78,6 +78,11 @@ COPY scripts/ ./scripts/
 # it is not part of the Vite bundle and Vite must not process it.
 COPY docker/landing/ ./landing/
 
+# The SDK docs, https://docs.mica.gg/, built into `web/docs`. Above the ARGs, so an image
+# whose sources did not change does not render them again. The script checks what it built
+# and fails rather than write pages for the wrong surface, and that fails this image.
+RUN pnpm --filter web docs:sdk
+
 # Declared here, not at the top, so they cannot invalidate the install layers.
 # getGitInfo() in web/vite.config.ts takes the env path only when BOTH are
 # non-empty; otherwise it shells out to `git rev-parse`, which is exactly why
@@ -198,7 +203,9 @@ RUN set -eu; \
 # whose sha256 came from the wrong one fails every install with a hash mismatch.
 
 # Assemble the tree mica-serve actually ships: the phone bundle under `demo/`,
-# the landing page at the root, and the public add-on catalog under `addons/`.
+# the landing page at the root, the public add-on catalog under `addons/`, and the SDK
+# docs under `docs/`, which hoth's Caddy serves as docs.mica.gg (the ansible repo's
+# stacks/cfaddy). `docs/build.txt` names the commit, for the deploy to check it is live.
 # `dist/web` stays exactly where `web/vite.config.ts`'s `build.outDir` puts it
 # (AGENTS.md §2.6 -- that path is not this Dockerfile's to move); this only
 # rearranges *this image's own copy* of it afterward; a `pnpm build` run outside Docker, and everything
@@ -208,7 +215,9 @@ RUN set -eu; \
     mkdir -p dist/site; \
     cp -R dist/web dist/site/demo; \
     cp -R landing/. dist/site/; \
-    cp -R dist/public/. dist/site/
+    cp -R dist/public/. dist/site/; \
+    cp -R web/docs dist/site/docs; \
+    printf '%s\n' "$GIT_SHA" > dist/site/docs/build.txt
 
 # Sidecars for the server's precompressed negotiation. Deliberately not the
 # .woff2 or the images -- they are already compressed, and a .br of them comes

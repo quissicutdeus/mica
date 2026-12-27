@@ -19,6 +19,7 @@
 sdk/node_modules
 web/node_modules
 web/dist
+web/docs
 web/e2e
 web/playwright.config.ts
 web/playwright-report

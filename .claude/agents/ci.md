@@ -89,12 +89,11 @@ as a pass.
 everything, deploys and releases included, from `.forgejo/workflows/`, with the
 secrets. GitHub is a public copy Forgejo push-mirrors to, and runs nothing: it
 has no workflow files. The deploys are jobs at the end of Verify (Forgejo has no
-`workflow_run`), the SDK docs are published as the `gh-pages` branch for
-GitHub's Pages to serve, and releases carry `SHA256SUMS` but no GitHub
-provenance attestation. `scripts/watch-ci.sh` asks Forgejo's API (MICA-481),
-with the token in `FORGEJO_TOKEN` or `~/.config/forgejo/token`. The
-`github.server_url` splits that remain are harmless: the github.com side never
-runs.
+`workflow_run`), the SDK docs are built into the site image and served by hoth
+as docs.mica.gg, and releases carry `SHA256SUMS` but no GitHub provenance
+attestation. `scripts/watch-ci.sh` asks Forgejo's API (MICA-481), with the token
+in `FORGEJO_TOKEN` or `~/.config/forgejo/token`. The `github.server_url` splits
+that remain are harmless: the github.com side never runs.
 
 - **GitHub resolves every `uses:` in a job before it reads any `if:`.** An
   action GitHub refuses (the v3 artifact actions, since 2026) fails the whole

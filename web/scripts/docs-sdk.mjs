@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * MICA-125. Builds the public SDK docs site — https://docs.mica.gg/, linked from the
- * README and deployed by `.forgejo/workflows/docs.yml`.
+ * README. The `Dockerfile` runs it, so the docs ship in the site image with mica.gg.
  *
  * ## Why this is a script and not just `typedoc`
  *
@@ -37,7 +37,7 @@
  * plain `tsc`, which cannot read a `.svelte` file: `sdk/components.ts` re-exported a type
  * declared inside `RecentlyDeleted.svelte`, and `svelte/types`' ambient
  * `declare module '*.svelte'` has no such member, so the docs build failed with TS2614 from
- * MICA-172 on — failing in the fail-open way, because `docs.yml` only fires on `main` and
+ * MICA-172 on — failing in the fail-open way, because the docs workflow only fired on `main` and
  * the site kept serving its last successful build. Skipping the error let it build, at the
  * cost of rendering that type as `any`. MICA-189 moved the interface into
  * `sdk/ui/recentlyDeleted.ts`, where all three compilers resolve it, and the flag came out.
