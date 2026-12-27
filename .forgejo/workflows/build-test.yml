@@ -309,27 +309,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install Go
+      # Go and hadolint are in the job's image, at the versions pinned there (the ansible
+      # repo's stacks/forgejo-runner/Containerfile), so this job fetches neither. Its
+      # version is read for the cache key below; an image without Go fails here.
+      - name: Read the Go version
         id: go
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.27'
-          # setup-go's `cache` is the *module* cache, and docker/serve is stdlib-only:
-          # there is no go.sum, nothing to restore, and leaving it on only produces a
-          # missing-dependency-file warning every run. The build cache is a different
-          # directory and is very much worth keeping -- see the step below.
-          cache: false
+        run: |
+          version=$(go env GOVERSION)
+          echo "$version"
+          echo "go-version=${version#go}" >>"$GITHUB_OUTPUT"
 
       # The Go *build* cache, which is where the compiled stdlib lives. Recompiling that
       # from scratch is nearly all of what `go vet ./...` and `go build ./...` cost on a
       # cold runner, and until the `has('go')` fix in scripts/lint-container.js this step
       # would have cached nothing anybody used -- every check was silently running inside
-      # golang:1-alpine instead of against the toolchain installed above.
+      # golang:1-alpine instead of against the installed toolchain.
       #
       # Keyed on the sources, falling back to any cache for the same Go version: editing
       # main.go should still start from a cache with the stdlib already compiled and
-      # recompile only the package that changed. The version comes from setup-go's own
-      # output so this key cannot drift from the toolchain it describes.
+      # recompile only the package that changed. The version comes from that Go
+      # itself so this key cannot drift from the toolchain it describes.
       - name: Cache the Go build cache
         uses: actions/cache@v6
         with:
@@ -338,9 +337,6 @@ jobs:
           restore-keys: |
             go-build-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
 
-      # hadolint is in the job's image, at the version pinned there (the ansible repo's
-      # stacks/forgejo-runner/Containerfile).
-      #
       # --require is the whole point of this job. lint-container.js reports a missing
       # toolchain as *skipped* so a developer without Go can still push; this flag turns
       # that into a failure, so the checks are guaranteed to have actually run somewhere.
